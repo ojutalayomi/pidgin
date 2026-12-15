@@ -1,0 +1,60 @@
+// Functions can update global variables; `let` and parameters stay local.
+
+let calls = 0;
+function bump() { calls = calls + 1; }
+bump();
+bump();
+if (calls != 2) { __assert_fail(); }
+
+let count = 0;
+function inc() { count++; }
+inc();
+inc();
+if (count != 2) { __assert_fail(); }
+
+// `let` inside a function creates a local that shadows the global
+let shadow = "global";
+function useLocal() {
+    let shadow = "local";
+    shadow = "changed";
+    return shadow;
+}
+if (useLocal() != "changed") { __assert_fail(); }
+if (shadow != "global") { __assert_fail(); }
+
+// A parameter shadows a global of the same name
+let p = 1;
+function addHundred(p: Integer) {
+    p = p + 100;
+    return p;
+}
+if (addHundred(5) != 105) { __assert_fail(); }
+if (p != 1) { __assert_fail(); }
+
+// In-place array methods update a global array
+let items = {1};
+function addItem(v: Integer) { items.push(v); }
+addItem(2);
+addItem(3);
+if (items.length() != 3) { __assert_fail(); }
+
+// Recursion keeps separate locals per call
+function fact(n: Integer) {
+    let r = 1;
+    if (n > 1) { r = n * fact(n - 1); }
+    return r;
+}
+if (fact(6) != 720) { __assert_fail(); }
+
+// Nested calls updating the same global
+let total = 0;
+function addOne() { total = total + 1; }
+function addSix() {
+    let mine = 5;
+    addOne();
+    total = total + mine;
+}
+addSix();
+if (total != 6) { __assert_fail(); }
+
+printLn "Function scope test completed!";

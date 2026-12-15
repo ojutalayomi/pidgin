@@ -1598,7 +1598,7 @@ fn check_expression(expr: &Expr, env: &mut TypeEnv) -> Result<Type, String> {
                             }
                         ));
                     }
-                    Ok(Type::Nil) // Could be any type
+                    Ok(Type::Any) // Stored values can be any type
                 }
                 ("has", Type::Object | Type::Instance(_)) => {
                     if arg_tys.len() != 1 || arg_tys[0] != Type::String {

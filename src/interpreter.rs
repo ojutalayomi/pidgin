@@ -295,12 +295,31 @@ impl Interpreter {
         &self.file_path
     }
 
-    pub(crate) fn assign_var(&mut self, name: &str, value: Value) {
+    /// Declare a variable in the current scope (`let`, function/class declarations,
+    /// imports): a local inside a function call, otherwise a global.
+    pub(crate) fn define_var(&mut self, name: &str, value: Value) {
         if let Some(frame) = self.call_stack.last_mut() {
             frame.insert(name.to_string(), value);
         } else {
             self.globals.insert(name.to_string(), value);
         }
+    }
+
+    /// Update an existing variable (`x = ...`, `x++`, in-place array methods) where it is
+    /// defined, searching scopes in the same order as lookups, so a function can update a
+    /// global. Assigning to a name that does not exist yet defines it in the current scope.
+    pub(crate) fn assign_var(&mut self, name: &str, value: Value) {
+        for frame in self.call_stack.iter_mut().rev() {
+            if let Some(slot) = frame.get_mut(name) {
+                *slot = value;
+                return;
+            }
+        }
+        if let Some(slot) = self.globals.get_mut(name) {
+            *slot = value;
+            return;
+        }
+        self.define_var(name, value);
     }
 
     fn lookup_var_clone(&self, name: &str) -> Option<Value> {
@@ -549,7 +568,7 @@ impl Interpreter {
                 } else {
                     Value::Nil // Otherwise, use Nil
                 };
-                self.assign_var(name, value); // Overlay when inside a user call
+                self.define_var(name, value); // Local when inside a user call
                 Ok(ControlFlow::None)
             }
             Stmt::FunctionDeclaration {
@@ -561,7 +580,7 @@ impl Interpreter {
             } => {
                 let function_value = Value::Function(parameters.clone(), body.clone()); // Create function value
                                                                                         // Ephemeral defs inside a user call (same semantics as cloning the whole globals map).
-                self.assign_var(name, function_value);
+                self.define_var(name, function_value);
                 Ok(ControlFlow::None)
             }
             Stmt::Import { names, module, .. } => {
@@ -687,7 +706,7 @@ impl Interpreter {
                     superclass: superclass.clone(),
                     prototype: proto,
                 };
-                self.assign_var(name, class_val);
+                self.define_var(name, class_val);
                 Ok(ControlFlow::None)
             }
         }
@@ -1752,7 +1771,7 @@ impl Interpreter {
                             // Synthesize a direct method invocation by reusing lookup+invoke logic
                             // through `MethodCall` evaluation path.
                             // Temporarily bind a special name to represent the instance.
-                            self.assign_var("__new_instance", instance_val.clone());
+                            self.define_var("__new_instance", instance_val.clone());
                             let out = self.evaluate_expr(&Expr::MethodCall {
                                 object: Box::new(Expr::Identifier {
                                     name: "__new_instance".to_string(),

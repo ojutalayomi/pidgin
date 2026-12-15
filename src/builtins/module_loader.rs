@@ -99,7 +99,7 @@ pub fn load_module(
         }
         if let Some(value) = module_interpreter.globals.get(name) {
             // Respect call-stack overlays (import inside a function stays local like `let`).
-            interp.assign_var(name, value.clone());
+            interp.define_var(name, value.clone());
         } else {
             return Err(format!(
                 "Name '{}' not found in module '{}'",

@@ -2,6 +2,15 @@
 
 All notable changes to the Pidgin Compiler project will be documented in this file.
 
+## [0.2.5] - 2026-12-15
+
+### Fixed
+- Functions can update global variables (`count = count + 1`, `count++`, `items.push(x)` inside a function used to create or modify a local copy); `let` and parameters still create locals
+- The type checker treats `obj.get(key)` as `Any` instead of `Nil`, so `this.get("n") + 1` type-checks
+
+### Changed
+- VS Code extension 0.0.12: the language server now advertises completions, find references, rename and document outline (previously implemented but never enabled); keyword hover docs rewritten with valid, tested examples, including `class`, `extends`, `new`, `this`, `super`; outline shows classes, typed `let` and generic functions; hover shows declared types
+
 ## [0.2.4] - 2026-12-15
 
 ### Added
