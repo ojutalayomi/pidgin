@@ -1,0 +1,5 @@
+function test(name: String) {
+    printLn "Hello, " + name + "!";
+}
+
+test("World");

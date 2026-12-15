@@ -1,0 +1,19 @@
+// Test operator parsing
+let a = 10;
+let b = 20;
+
+// Test individual operators
+let eq = a == b;
+let ne = a != b;
+let lt = a < b;
+let gt = a > b;
+let le = a <= b;
+let ge = a >= b;
+
+printLn "a = {}, b = {}", a, b;
+printLn "a == b: {}", eq;
+printLn "a != b: {}", ne;
+printLn "a < b: {}", lt;
+printLn "a > b: {}", gt;
+printLn "a <= b: {}", le;
+printLn "a >= b: {}", ge;

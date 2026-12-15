@@ -1,0 +1,7 @@
+get { status } from http;
+
+// Use a stable endpoint for a simple status probe.
+let s = status("https://example.com");
+if (s < 200) { __assert_fail(); }
+if (s >= 500) { __assert_fail(); }
+

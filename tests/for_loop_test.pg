@@ -1,0 +1,25 @@
+// Test for loop and array indexing
+let items = {0, 1};
+printLn "Initial array length: " + items.length();
+
+// Test basic indexing
+printLn "items[0] = " + items[0];
+printLn "items[1] = " + items[1];
+
+// Test arithmetic in index
+let i = 2;
+printLn "i = " + i;
+printLn "i - 1 = " + (i - 1);
+printLn "i - 2 = " + (i - 2);
+
+// Test array indexing with arithmetic
+printLn "items[i - 1] = " + items[i - 1];
+printLn "items[i - 2] = " + items[i - 2];
+
+// Test the for loop
+for (let j = 0; j < 3; j = j + 1) {
+    printLn "j = " + j;
+    if (j < 2) {
+        printLn "items[j] = " + items[j];
+    }
+}

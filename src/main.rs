@@ -1,3 +1,5 @@
+#![allow(dead_code)]
+
 // Import the token module
 mod token; // Handles token definitions and tokenization
            // Import the lexer module
@@ -9,103 +11,172 @@ mod parser; // Handles parsing tokens into AST
             // Import the interpreter module
 mod interpreter; // Handles interpreting/executing the AST
                  // Import the update module
-mod update; // Handles compiler updates
+mod builtins;
+mod update; // Handles compiler updates // Handles built-in functions
 use crate::interpreter::Interpreter;
 use std::env; // Import for reading command-line arguments
 use std::fs; // Import for file system operations
 use std::io::{self, Write}; // Import for input/output
+use std::path::Path;
 
 // The main entry point of the program
 fn main() {
-    let args: Vec<String> = env::args().collect(); // Collect command-line arguments
-    if args.len() > 1 {
-        let first_arg = &args[1]; // Get the first argument
-
-        // Check for standalone flags first
-        match first_arg.as_str() {
-            "--help" | "--h" => {
-                print_help();
-                return;
-            }
-            "--version" | "--v" => {
-                display_version();
-                return;
-            }
-            "update" => {
-                if let Err(e) = update::compiler::update_compiler() {
-                    eprintln!("Error: {e}");
-                    std::process::exit(1);
-                }
-                return;
-            }
-            _ => {}
-        }
-
-        // If not a standalone flag, treat as file path
-        let path = first_arg;
-
-        // Check file extension (for all file operations)
-        if !path.ends_with(".pg") {
-            let dot_index = path.rfind('.').unwrap_or(path.len());
-            let ext = &path[dot_index..];
-            eprintln!("Error: Expected .pg file but got {ext} from {path}");
-            std::process::exit(1);
-        }
-
-        // Check for file-specific flags
-        if args.len() > 2 {
-            match args[2].as_str() {
-                "--tokens" => {
-                    if let Err(e) = display_tokens(path) {
-                        eprintln!("Error: {e}");
-                        std::process::exit(1);
-                    }
-                    return;
-                }
-                "--ast" => {
-                    if let Err(e) = display_ast(path) {
-                        eprintln!("Error: {e}");
-                        std::process::exit(1);
-                    }
-                    return;
-                }
-                "--help" => {
-                    print_help();
-                    return;
-                }
-                "--version" => {
-                    display_version();
-                    return;
-                }
-                _ => {
-                    eprintln!("Unknown flag: {flag}", flag = args[2]);
-                    eprintln!("Available flags: --tokens, --ast, --help, --version");
-                    eprintln!("Usage: pidgin <file.pg> [--tokens|--ast|--help|--version]");
-                    std::process::exit(1);
-                }
-            }
-        }
-
-        // Run the file if no flags were provided
-        if let Err(e) = run_file(path) {
-            eprintln!("Error: {e}");
-            std::process::exit(1);
-        }
-    } else {
-        run_prompt(); // If no file is given, start REPL prompt
+    let args: Vec<String> = env::args().collect();
+    let Some(run_result) = parse_and_run_cli(&args) else {
+        return;
+    };
+    if let Err(e) = run_result {
+        eprintln!("{e}");
+        std::process::exit(1);
     }
 }
 
+/// Parse argv and dispatch. Returns `None` after handling help/version/update/REPL without error.
+fn parse_and_run_cli(args: &[String]) -> Option<Result<(), String>> {
+    if args.len() <= 1 {
+        run_prompt();
+        return None;
+    }
+
+    #[derive(Clone, Copy, PartialEq)]
+    enum Dump {
+        Tokens,
+        Ast,
+        Types,
+    }
+
+    let mut quiet = false;
+    let mut dump: Option<Dump> = None;
+    let mut positional: Vec<String> = Vec::new();
+
+    for arg in args.iter().skip(1) {
+        match arg.as_str() {
+            "-q" | "--quiet" => quiet = true,
+            "--tokens" => {
+                dump = Some(Dump::Tokens);
+            }
+            "--ast" => {
+                dump = Some(Dump::Ast);
+            }
+            "--types" => {
+                dump = Some(Dump::Types);
+            }
+            "--help" | "--h" => {
+                print_help();
+                return None;
+            }
+            "--version" | "--v" => {
+                display_version();
+                return None;
+            }
+            flag if flag.starts_with('-') => {
+                eprintln!("Unknown flag: {flag}");
+                eprintln!(
+                    "Available flags: --quiet/-q, --tokens, --ast, --types, --help, --version"
+                );
+                eprintln!(
+                    "Usage: pidgin <file.pg> [--quiet] [--tokens|--ast|--types|--help|--version]"
+                );
+                std::process::exit(1);
+            }
+            other => positional.push(other.to_string()),
+        }
+    }
+
+    if positional.is_empty() {
+        if dump.is_some() {
+            return Some(Err(
+                "--tokens, --ast, and --types require a .pg file path".to_string()
+            ));
+        }
+        run_prompt();
+        return None;
+    }
+
+    if positional.len() > 1 {
+        return Some(Err(
+            "Too many arguments — expected exactly one script path (or \"run\").".to_string(),
+        ));
+    }
+
+    let path_raw = &positional[0];
+    if path_raw == "update" {
+        if dump.is_some() {
+            return Some(Err(
+                "\"update\" cannot be combined with dump flags.".to_string()
+            ));
+        }
+        if let Err(e) = update::compiler::update_compiler() {
+            eprintln!("Error: {e}");
+            std::process::exit(1);
+        }
+        return None;
+    }
+
+    let path = if path_raw == "run" {
+        "./main.pg".to_string()
+    } else {
+        path_raw.clone()
+    };
+
+    // Check file extension (for all file operations)
+    if !path.ends_with(".pg") {
+        let dot_index = path.rfind('.').unwrap_or(path.len());
+        let ext = &path[dot_index..];
+        return Some(Err(format!("Expected .pg file but got {ext} from {path}")));
+    }
+
+    if let Some(mode) = dump {
+        match mode {
+            Dump::Tokens => return Some(display_tokens(&path)),
+            Dump::Ast => return Some(display_ast(&path)),
+            Dump::Types => return Some(display_types(&path)),
+        }
+    }
+
+    Some(run_file(&path, quiet))
+}
+
 // Run a Pidgin source file
-fn run_file(path: &str) -> Result<(), String> {
+fn run_file(path: &str, quiet: bool) -> Result<(), String> {
     let source = fs::read_to_string(path).map_err(|e| format!("Failed to read file: {e}"))?; // Read file contents
-    run(&source) // Run the source code
+    run_with_file_path(&source, path, quiet) // Run the source code with file path
+}
+
+// Run source code with file path for better error reporting
+fn run_with_file_path(source: &str, file_path: &str, quiet: bool) -> Result<(), String> {
+    let mut lexer = lexer::Lexer::new(source); // Create a lexer
+    let tokens = lexer.tokenize()?; // Tokenize the source code
+    let mut parser =
+        parser::Parser::new_with_source(tokens.clone(), source.to_string(), file_path.to_string()); // Create a parser with source code and file path
+    let program = parser.parse()?; // Parse tokens into AST
+
+    // Type check the program (optional - can be disabled)
+    if std::env::var("PIDGIN_TYPE_CHECK").is_ok() {
+        println!("Type checking...");
+        let mut type_env = builtins::type_system::TypeEnv::new();
+        if let Err(type_error) = builtins::type_system::check_program_with_main(
+            &program,
+            &mut type_env,
+            Some(Path::new(file_path)),
+        ) {
+            return Err(format!("Type Error: {}", type_error));
+        }
+    }
+
+    let mut interpreter = Interpreter::new_with_source(
+        Some(tokens.clone()),
+        source.to_string(),
+        file_path.to_string(),
+    ); // Create interpreter with source code and file path
+    interpreter.set_quiet(quiet);
+    interpreter.interpret(program, tokens) // Interpret the AST
 }
 
 // Start a REPL (Read-Eval-Print Loop) prompt
 fn run_prompt() {
     println!("Welcome to Pidgin REPL! Type 'exit' or 'quit' to exit, 'help' for help.");
-    let mut interpreter = Interpreter::new(None); // Create a new interpreter
+    let mut interpreter = Interpreter::new_with_source(None, String::new(), "repl".to_string()); // Create a new interpreter with source context
     let stdin = io::stdin(); // Get standard input
     let mut stdout = io::stdout(); // Get standard output
     loop {
@@ -161,6 +232,7 @@ fn run_prompt() {
 fn print_help() {
     println!("Pidgin Compiler Usage:");
     println!("  pidgin <file.pg>              - Run a Pidgin program");
+    println!("  pidgin [--quiet|-q] <file.pg> - Run without program print/readLine prompt output");
     println!("  pidgin <file.pg> --tokens     - Show tokens for a file");
     println!("  pidgin <file.pg> --ast        - Show AST for a file");
     println!("  pidgin <file.pg> --help       - Show this help message");
@@ -188,18 +260,27 @@ fn print_help() {
     println!("  print sum;");
 }
 
-// Run source code (used for files)
-fn run(source: &str) -> Result<(), String> {
-    let mut interpreter = Interpreter::new(None); // Create a new interpreter
-    run_with_interpreter(source, &mut interpreter) // Run the code
-}
-
 // Run source code with a given interpreter (used for REPL and files)
 fn run_with_interpreter(source: &str, interpreter: &mut Interpreter) -> Result<(), String> {
     let mut lexer = lexer::Lexer::new(source); // Create a lexer
     let tokens = lexer.tokenize()?; // Tokenize the source code
-    let mut parser = parser::Parser::new(tokens.clone()); // Create a parser
+    let mut parser = parser::Parser::new_with_source(
+        tokens.clone(),
+        source.to_string(),
+        "main.pg".to_string(), // Default file path for REPL
+    ); // Create a parser with source code
     let program = parser.parse()?; // Parse tokens into AST
+
+    // Type check the program (optional - can be disabled)
+    if std::env::var("PIDGIN_TYPE_CHECK").is_ok() {
+        let mut type_env = builtins::type_system::TypeEnv::new();
+        if let Err(type_error) = builtins::type_system::check_program(&program, &mut type_env) {
+            eprintln!("Type Error: {}", type_error);
+            // For now, continue with interpretation even if type checking fails
+            // In the future, you might want to return the error instead
+        }
+    }
+
     interpreter.interpret(program, tokens) // Interpret the AST
 }
 
@@ -219,12 +300,41 @@ fn display_ast(path: &str) -> Result<(), String> {
     let source = fs::read_to_string(path).map_err(|e| format!("Failed to read file: {e}"))?; // Read file contents
     let mut lexer = lexer::Lexer::new(&source); // Create a lexer
     let tokens = lexer.tokenize()?; // Tokenize the source code
-    let mut parser = parser::Parser::new(tokens); // Create a parser
+    let mut parser = parser::Parser::new_with_source(tokens, source, path.to_string()); // Create a parser with source
     match parser.parse() {
-        Ok(program) => println!("{program:?}"), // Print AST if parsing succeeds
+        Ok(program) => {
+            println!("AST:\n{:#?}", program); // Print AST with label and pretty formatting
+        }
         Err(e) => return Err(format!("Parse error: {e}")), // Print error if parsing fails
     }
     Ok(())
+}
+
+// Display inferred types for a given file (for UI/IDE usage)
+fn display_types(path: &str) -> Result<(), String> {
+    let source = fs::read_to_string(path).map_err(|e| format!("Failed to read file: {e}"))?;
+    let mut lexer = lexer::Lexer::new(&source);
+    let tokens = lexer.tokenize()?;
+    let mut parser =
+        parser::Parser::new_with_source(tokens.clone(), source.clone(), path.to_string());
+    let program = parser.parse()?;
+
+    let mut type_env = builtins::type_system::TypeEnv::new();
+    match builtins::type_system::check_program_with_main(
+        &program,
+        &mut type_env,
+        Some(Path::new(path)),
+    ) {
+        Ok(()) => {
+            // Print a simple JSON-like summary for the UI
+            println!("{:#?}", program);
+            // Also emit a compact type report for variables and functions
+            println!("\n-- TYPES --");
+            println!("{}", builtins::type_system::generate_type_report(&type_env));
+            Ok(())
+        }
+        Err(e) => Err(format!("Type Error: {e}")),
+    }
 }
 
 // Display the version of the compiler

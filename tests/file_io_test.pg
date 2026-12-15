@@ -1,0 +1,17 @@
+// Test file I/O built-ins
+printLn "Testing file I/O built-ins...";
+
+// Write some content to a file
+let content = "Hello from Pidgin!\nThis is a test file.\nLine 3 here.";
+writeFile("test_output.txt", content);
+printLn "Wrote content to test_output.txt";
+
+// Read the content back
+let read_content = readFile("test_output.txt");
+printLn "Read content from file:";
+printLn read_content;
+
+// Try reading the existing trace.pg file
+let trace_content = readFile("examples/trace.pg");
+printLn "Content of trace.pg:";
+printLn trace_content;

@@ -1,0 +1,182 @@
+// Comprehensive Built-in Methods Test
+// This file tests all available built-in methods and functions
+
+printLn "=== Testing All Built-in Methods ===";
+
+// Test 1: Array Methods
+printLn "Test 1: Array Methods...";
+
+// Test Dynamic Array methods
+let arr = {1, 2, 3, 4, 5};
+printLn "Original array: {}", arr;
+
+// Test length
+let len = arr.length();
+printLn "Array length: {}", len;
+
+// Test push
+arr = arr.push(6);
+printLn "After push(6): {}", arr;
+
+// Test pop
+let popped = arr.pop();
+printLn "Popped value: {}", popped;
+printLn "After pop: {}", arr;
+
+// Test clear
+arr = arr.clear();
+printLn "After clear: {}", arr;
+
+// Test insert
+arr = {10, 20, 30, 40};
+arr = arr.insert(2, 25);
+printLn "After insert(2, 25): {}", arr;
+
+// Test remove
+let removed = arr.remove(1);
+printLn "Removed value: {}", removed;
+printLn "After remove(1): {}", arr;
+
+// Test reverse
+arr = arr.reverse();
+printLn "After reverse: {}", arr;
+
+// Test Fixed Array methods
+let fixed = [1, 2, 3, 4, 5];
+printLn "Fixed array: {}", fixed;
+let fixed_len = fixed.length();
+printLn "Fixed array length: {}", fixed_len;
+
+// Test 2: String Methods
+printLn "Test 2: String Methods...";
+
+let text = "  Hello World  ";
+printLn "Original string: '{}'", text;
+
+// Test toUpper
+let upper = text.toUpper();
+printLn "toUpper: '{}'", upper;
+
+// Test toLower
+let lower = text.toLower();
+printLn "toLower: '{}'", lower;
+
+// Test trim
+let trimmed = text.trim();
+printLn "trim: '{}'", trimmed;
+
+// Test replaceChar
+let replaced = text.replaceChar("World", "Pidgin");
+printLn "replaceChar: '{}'", replaced;
+
+// Test 3: Date Methods
+printLn "Test 3: Date Methods...";
+
+let now = Date();
+printLn "Current date: {}", now;
+
+let birthday = Date(2024, 1, 15);
+printLn "Birthday: {}", birthday;
+
+let formatted = birthday.format("%Y-%m-%d");
+printLn "Formatted birthday: {}", formatted;
+
+let year = birthday.getYear();
+let month = birthday.getMonth();
+let day = birthday.getDay();
+printLn "Birthday components: {}/{}/{}", year, month, day;
+
+// Test 4: Object Methods
+printLn "Test 4: Object Methods...";
+
+let obj = Object();
+printLn "Empty object: {}", obj;
+
+// Test set method
+obj = obj.set("name", "John");
+obj = obj.set("age", 30);
+obj = obj.set("city", "New York");
+printLn "Object after setting properties: {}", obj;
+
+// Test get method
+let name = obj.get("name");
+let age = obj.get("age");
+let city = obj.get("city");
+let missing = obj.get("missing");
+printLn "Object properties: name='{}', age={}, city='{}', missing={}", name, age, city, missing;
+
+// Test has method
+let has_name = obj.has("name");
+let has_missing = obj.has("missing");
+printLn "Object has 'name': {}, has 'missing': {}", has_name, has_missing;
+
+// Test keys method
+let keys = obj.keys();
+printLn "Object keys: {}", keys;
+
+// Test 5: Built-in Functions
+printLn "Test 5: Built-in Functions...";
+
+// Test Object creation with key-value pairs
+let person = Object("name", "Alice", "age", 25, "city", "Boston");
+printLn "Person object: {}", person;
+
+// Test readLine (will be nil in non-interactive mode)
+let input = readLine();
+printLn "readLine result: {}", input;
+
+// Test 6: JSON Functions
+printLn "Test 6: JSON Functions...";
+
+let json_str = "{\"name\": \"John\", \"age\": 30, \"city\": \"New York\"}";
+let parsed = JSON_parse(json_str);
+printLn "Parsed JSON: {}", parsed;
+
+let stringified = JSON_stringify(parsed);
+printLn "Stringified JSON: {}", stringified;
+
+let pretty = JSON_stringify_pretty(parsed);
+printLn "Pretty JSON: {}", pretty;
+
+let has_name_key = JSON_has_key(parsed, "name");
+printLn "JSON has 'name' key: {}", has_name_key;
+
+let name_value = JSON_get(parsed, "name");
+printLn "JSON name value: {}", name_value;
+
+let json_keys = JSON_keys(parsed);
+printLn "JSON keys: {}", json_keys;
+
+let json_values = JSON_values(parsed);
+printLn "JSON values: {}", json_values;
+
+let json_length = JSON_length(parsed);
+printLn "JSON length: {}", json_length;
+
+let json_type = JSON_type(parsed);
+printLn "JSON type: {}", json_type;
+
+// Test 7: File I/O Functions
+printLn "Test 7: File I/O Functions...";
+
+// Test writeFile
+let test_content = "This is a test file created by Pidgin compiler";
+let write_result = writeFile("test_output.txt", test_content);
+printLn "writeFile result: {}", write_result;
+
+// Test readFile
+let read_result = readFile("test_output.txt");
+printLn "readFile result: {}", read_result;
+
+// Test 8: Error Cases
+printLn "Test 8: Error Cases...";
+
+// Test calling methods on wrong types
+let number = 42;
+// This should error: let upper_num = number.toUpper();
+
+// Test calling methods with wrong arguments
+// This should error: let wrong_push = arr.push();
+
+printLn "=== Built-in Methods Test Completed ===";
+printLn "All tests completed!";

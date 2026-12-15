@@ -1,0 +1,26 @@
+// Simple type checking test
+let x = 10;
+let y = 20;
+let sum = x + y;
+print "Sum: ", sum;
+
+let name = "Alice";  
+let greeting = "Hello, " + name;
+print greeting;
+
+// Boolean test
+let isTrue = true;
+let isFalse = false;
+
+if (isTrue) {
+    print "This is true";
+}
+
+// Array test
+let numbers = [1, 2, 3, 4, 5];
+let first = numbers[0];
+print "First number: ", first;
+
+// Dynamic array test
+let items = {10, 20, 30};
+print "Items: ", items;

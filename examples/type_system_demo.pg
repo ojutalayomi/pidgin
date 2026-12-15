@@ -1,0 +1,49 @@
+// Comprehensive Type System Demonstration
+
+// Basic type inference
+let age = 25;                    // Integer
+let price = 19.99;              // Float
+let name = "Alice";             // String
+let isActive = true;            // Boolean
+
+// Type promotion
+let mixed_calc = age + price;   // Integer + Float → Float
+printLn "Mixed calculation: ", mixed_calc;
+
+// String concatenation
+let greeting = "Hello, " + name + "!";
+printLn greeting;
+
+// Arrays with type checking
+let numbers = [1, 2, 3, 4, 5]; // Array<Integer>
+let first = numbers[0];         // Integer
+printLn "First number: {}", first;
+
+// Dynamic arrays (untyped)
+let items = {10, 20, 30};       // DynamicArray
+printLn "Dynamic array: {}", items;
+
+// Method calls with proper typing
+let length = numbers.length();   // Array → Integer
+printLn "Array length: {}", length;
+
+// Boolean expressions
+let is_adult = age >= 18;       // Integer >= Integer → Boolean
+
+if (is_adult) {
+    printLn name + " can vote!";
+}
+
+// Function demonstration (basic)
+function double(x: Integer) {
+    return x * 2;
+}
+
+let doubled = double(age);      // Function call
+printLn "Double age: {}", doubled;
+
+// Complex expressions
+let complex = (age + 5) * 2.0;  // (Integer + Integer) * Float → Float
+printLn "Complex result: {}", complex;
+
+printLn "Type system demonstration complete!";

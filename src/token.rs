@@ -14,6 +14,7 @@ pub enum Token {
     Assign,       // '=' assignment operator token
     Equal,        // '==' equality operator token
     NotEqual,     // '!=' not-equal operator token
+    Bang,         // '!' logical not (unary)
     Less,         // '<' less-than operator token
     Greater,      // '>' greater-than operator token
     LessEqual,    // '<=' less-than-or-equal operator token
@@ -24,6 +25,7 @@ pub enum Token {
     If,       // 'if' keyword token
     Else,     // 'else' keyword token
     While,    // 'while' keyword token
+    For,      // 'for' keyword token
     Break,    // 'break' keyword
     Print,    // 'print' keyword token
     PrintLn,  // 'printLn' keyword token
@@ -31,9 +33,18 @@ pub enum Token {
     Function, // 'function' keyword token
     True,     // 'true' boolean literal token
     False,    // 'false' boolean literal token
+    Nil,      // 'nil' literal token
     Return,   // 'return' keyword token
     Get,      // 'get' keyword token for module imports
     From,     // 'from' keyword token for module imports
+    Pub,      // 'pub' keyword token
+
+    // Class / OOP keywords
+    Class,   // 'class'
+    Extends, // 'extends'
+    New,     // 'new'
+    This,    // 'this'
+    Super,   // 'super'
 
     // Delimiters
     LeftParen,    // '(' left parenthesis token
@@ -46,12 +57,38 @@ pub enum Token {
     Comma,        // ',' comma token
     Dot,          // '.' dot token
     Backtick,     // '`' backtick token
-    Arrow,        // '->' arrow token
-    ArrowLeft,    // '<-' arrow token
-    Colon,        // ':' colon token
-    ColonEqual,   // ':=' colon-equal token
-    AssignRight,  // '=>' arrow-right token
-    Imply,        // '<=>' imply token
+
+    Arrow,       // '->' arrow token
+    ArrowLeft,   // '<-' arrow token
+    Colon,       // ':' colon token
+    ColonEqual,  // ':=' colon-equal token
+    AssignRight, // '=> ' arrow-right token
+    Imply,       // '<=>' imply token
+    Comment,     // '#' comment token
+    Pipe,        // '|'
+
+    // Tenary operators
+    PipePipe,           // '||' Shortand 'or' token
+    QuestionMark,       // '?' question token
+    ColonColon,         // '::' Shortand 'and' token
+    DoubleQuestionMark, // '??' Shortand 'nullish' token
+    DoubleAmpersand,    // '&&' Shortand 'and' token
+    DoubleAsterisk,     // '**' Shortand 'power' token
+    DoublePlus,         // '++' Shortand 'concat' token
+    DoubleMinus,        // '--' Shortand 'decrement' token
+    DoubleSlash,        // '//' Shortand 'floor division' token
+    DoublePercent,      // '%%' Shortand 'modulo' token
+    DoubleCaret,        // '^^' Shortand 'bitwise xor' token
+
+    // Type annotations
+    IntType,    // 'int' type keyword
+    FloatType,  // 'float' type keyword
+    StringType, // 'string' type keyword
+    BoolType,   // 'bool' type keyword
+    ArrayType,  // 'array' type keyword
+    ObjectType, // 'object' type keyword
+    DateType,   // 'date' type keyword
+    NilType,    // 'nil' type keyword
 
     // Special
     Newline, // Newline token (for line breaks)

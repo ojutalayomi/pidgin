@@ -1,0 +1,14 @@
+// Test that explicit type annotations are required
+
+// This should work - explicit types
+function addNumbers(a: Integer, b: Integer) {
+    return a + b;
+}
+
+// This should fail - no type annotations
+function badFunction(x, y) {
+    return x + y;
+}
+
+let result = addNumbers(5, 3);
+printLn "Sum: " + result;

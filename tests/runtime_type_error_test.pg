@@ -1,0 +1,27 @@
+//
+let greeting = "Hello, Pidgin!";
+printLn greeting;
+let x = 5;
+let y = 10;
+printLn x + y;
+
+// ❌ Type Error
+let invalid = "text" - 5;  // String - Integer (not allowed)
+
+// ❌ Array Type Error
+let mixed = [1, "hello", true];  // Mixed types in fixed array
+// printLn "=== Test 1: Basic JSON parsing and stringification ===";
+// let json_string = `{"name": "John", "age": 30, "city": "New York"}`;
+// let parsed_object = JSON_parse(json_string);
+// printLn "Original JSON: {}", json_string;
+// printLn "Parsed object: {}", parsed_object;
+
+// let stringified = JSON_stringify(parsed_object);
+// printLn "Stringified back: {}", stringified;
+
+// # Test 2: Pretty printing
+// printLn "\n=== Test 2: Pretty printing ===";
+// let complex_json = `{"users": [{"name": "Alice", "age": 25}, {"name": "Bob", "age": 30}], "total": 2}`;
+// let complex_object = JSON_parse(complex_json);
+// printLn "Complex JSON (pretty):";
+// printLn "{}",  JSON_stringify_pretty(complex_object);

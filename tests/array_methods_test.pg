@@ -1,0 +1,51 @@
+// Comprehensive test for array methods with in-place mutation
+printLn "Testing array methods with in-place mutation:";
+
+// Test push method
+let arr1 = {1, 2, 3};
+printLn "Initial arr1: " + arr1.length() + " elements";
+arr1.push(4);
+printLn "After push(4): " + arr1.length() + " elements";
+
+// Test pop method
+let arr2 = {10, 20, 30, 40};
+printLn "Initial arr2: " + arr2.length() + " elements";
+let popped = arr2.pop();
+printLn "Popped: " + popped + ", arr2 now has: " + arr2.length() + " elements";
+
+// Test insert method
+let arr3 = {100, 200};
+printLn "Initial arr3: " + arr3.length() + " elements";
+arr3.insert(1, 150);
+printLn "After insert(1, 150): " + arr3.length() + " elements";
+
+// Test remove method
+let arr4 = {5, 10, 15, 20};
+printLn "Initial arr4: " + arr4.length() + " elements";
+arr4.remove(2);
+printLn "After remove(2): " + arr4.length() + " elements";
+
+// Test clear method
+let arr5 = {1, 2, 3, 4, 5};
+printLn "Initial arr5: " + arr5.length() + " elements";
+arr5.clear();
+printLn "After clear: " + arr5.length() + " elements";
+
+// Test reverse method
+let arr6 = {1, 2, 3, 4};
+printLn "Initial arr6: " + arr6.length() + " elements";
+arr6.reverse();
+printLn "After reverse: " + arr6.length() + " elements";
+
+// Test slice method (non-mutating)
+let arr7 = {0, 1, 2, 3, 4, 5};
+printLn "Initial arr7: " + arr7.length() + " elements";
+let sliced = arr7.slice(2, 5);
+printLn "Slice(2, 5): " + sliced.length() + " elements";
+printLn "Original arr7 unchanged: " + arr7.length() + " elements";
+
+// Test length method
+let arr8 = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
+printLn "arr8 length: " + arr8.length();
+
+printLn "All array method tests completed!";

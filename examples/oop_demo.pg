@@ -1,0 +1,30 @@
+get { isMatch } from regex;
+get { status } from http;
+
+class Person {
+    function init(name: String) {
+        return this.set("name", name);
+    }
+
+    function greet() {
+        return "Hi, I'm " + this.get("name");
+    }
+}
+
+class Developer extends Person {
+    function init(name: String) {
+        let t = super.init(name);
+        return t.set("role", "dev");
+    }
+
+    function greet() {
+        let base = super.greet();
+        return base + " (" + this.get("role") + ")";
+    }
+}
+
+let d = new Developer("Ada");
+printLn d.greet();
+printLn "regex: {}", isMatch("[A-Za-z]+", "Ada");
+printLn "http status: {}", status("https://example.com");
+

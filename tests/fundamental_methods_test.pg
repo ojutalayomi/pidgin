@@ -1,0 +1,22 @@
+// Fundamental string + numeric methods
+
+let s = "  hello-world  ";
+let t = s.trim();
+
+let has = t.contains("hello");
+let sw = t.startsWith("hello");
+let ew = t.endsWith("world");
+
+let parts = t.split("-");
+let sub = t.substring(0, 5);
+
+let n1 = (-3).abs();
+let n2 = (3.7).floor();
+let n3 = (3.1).ceil();
+let n4 = (3.5).round();
+let ns = (42).toString();
+let parsed = "  123 ".toInt();
+let parsed_f = "  3.14 ".toFloat();
+
+printLn "ok";
+

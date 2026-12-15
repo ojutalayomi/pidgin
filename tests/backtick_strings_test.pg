@@ -1,0 +1,38 @@
+// Test backtick string literals
+printLn "Testing backtick string literals...";
+
+// Test basic backtick strings
+let message = `Hello World`;
+printLn "Backtick string: {}", message;
+
+// Test backtick strings with quotes inside
+let quoted = `He said "Hello there!"`;
+printLn "Backtick with quotes: {}", quoted;
+
+// Test backtick strings with single quotes
+let single_quoted = `It's a beautiful day`;
+printLn "Backtick with single quotes: {}", single_quoted;
+
+// Test backtick strings with mixed quotes
+let mixed = `She said "It's amazing!" and I agreed`;
+printLn "Backtick with mixed quotes: {}", mixed;
+
+// Test backtick strings with escape sequences
+let escaped = `Line 1\nLine 2\tTabbed`;
+printLn "Backtick with escapes: {}", escaped;
+
+// Test backtick strings with backticks inside (escaped)
+let with_backticks = `This contains \`backticks\``;
+printLn "Backtick with escaped backticks: {}", with_backticks;
+
+// Test backtick strings in concatenation
+let part1 = `Hello`;
+let part2 = `World`;
+let combined = part1 + " " + part2;
+printLn "Concatenated: {}", combined;
+
+// Test backtick strings in function calls
+let json_data = `{"name": "John", "age": 30}`;
+printLn "JSON data: {}", json_data;
+
+printLn "All backtick string tests completed!";

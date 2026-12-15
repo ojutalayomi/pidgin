@@ -1,11 +1,16 @@
 // Import necessary modules and types
-use crate::ast::{BinaryOp, Expr, Program, Stmt, UnaryOp};
+use crate::ast::{
+    BinaryOp, Expr, FunctionParameter, ImportName, Program, Stmt, TypeAnnotation, UnaryOp,
+};
 use crate::token::{Token, TokenInfo}; // Import Token and TokenInfo from token.rs // Import AST types
 
 // Define the Parser struct, which will parse tokens into an AST
 pub struct Parser {
     tokens: Vec<TokenInfo>, // The list of tokens to parse
     current: usize,         // The current position in the token list
+    source: String,         // Source code for error reporting
+    file_path: String,      // File path for error reporting
+    active_type_params: Vec<String>,
 }
 
 // Implement methods for the Parser struct
@@ -15,7 +20,43 @@ impl Parser {
         Self {
             tokens,     // Store the tokens
             current: 0, // Start at the first token
+            source: String::new(),
+            file_path: String::new(),
+            active_type_params: Vec::new(),
         }
+    }
+
+    // Create a new Parser with source code for better error reporting
+    pub fn new_with_source(tokens: Vec<TokenInfo>, source: String, file_path: String) -> Self {
+        Self {
+            tokens,
+            current: 0,
+            source,
+            file_path,
+            active_type_params: Vec::new(),
+        }
+    }
+
+    // Generate a Rust-style error message
+    fn error_with_context(&self, message: &str, line: usize, column: usize) -> String {
+        let mut error = format!("error: {}\n", message);
+
+        if !self.file_path.is_empty() {
+            error.push_str(&format!("   --> {}:{line}:{column}\n", self.file_path));
+        }
+
+        // Get the source line if available
+        if !self.source.is_empty() {
+            let lines: Vec<&str> = self.source.lines().collect();
+            if line > 0 && line <= lines.len() {
+                let source_line = lines[line - 1];
+                error.push_str("    |\n");
+                error.push_str(&format!("{line:4} | {source_line}\n"));
+                error.push_str(&format!("    | {}^", " ".repeat(column - 1)));
+            }
+        }
+
+        error
     }
 
     // Parse the tokens into a Program (AST root)
@@ -28,6 +69,11 @@ impl Parser {
                 self.advance();
                 continue;
             }
+            // Skip comments at the top level
+            if self.check(&Token::Comment) {
+                self.advance();
+                continue;
+            }
             statements.push(self.statement()?); // Parse a statement and add to the list
         }
         Ok(Program { statements }) // Return the program AST
@@ -35,9 +81,13 @@ impl Parser {
 
     // Parse a statement
     fn statement(&mut self) -> Result<Stmt, String> {
+        let is_pub = self.match_token(&Token::Pub);
         if self.match_token(&Token::Get) {
             // Check for import statement
             return self.import_statement(); // Parse import statement
+        }
+        if self.match_token(&Token::Class) {
+            return self.class_declaration_with_pub(is_pub);
         }
         if self.match_token(&Token::Return) {
             // Check for return statement
@@ -57,11 +107,11 @@ impl Parser {
         }
         if self.match_token(&Token::Let) {
             // Check for variable declaration
-            return self.var_declaration(); // Parse variable declaration
+            return self.var_declaration_with_pub(is_pub); // Parse variable declaration
         }
         if self.match_token(&Token::Function) {
             // Check for function declaration
-            return self.function_declaration(); // Parse function declaration
+            return self.function_declaration_with_pub(is_pub); // Parse function declaration
         }
         if self.match_token(&Token::If) {
             // Check for if statement
@@ -71,6 +121,10 @@ impl Parser {
             // Check for while statement
             return self.while_statement(); // Parse while statement
         }
+        if self.match_token(&Token::For) {
+            // Check for for statement
+            return self.for_statement(); // Parse for statement
+        }
         if self.match_token(&Token::LeftBrace) {
             // Check for block statement
             return self.block_statement(); // Parse block statement
@@ -78,9 +132,64 @@ impl Parser {
         self.expression_statement() // Otherwise, parse as expression statement
     }
 
+    fn class_declaration_with_pub(&mut self, pub_flag: bool) -> Result<Stmt, String> {
+        let name_token = self.consume_identifier("Expect class name.")?;
+        let Token::Identifier(name) = &name_token.token else {
+            return Err(self.error_with_context(
+                "Expect class name.",
+                name_token.line,
+                name_token.column,
+            ));
+        };
+
+        let superclass = if self.match_token(&Token::Extends) {
+            let super_token = self.consume_identifier("Expect superclass name after 'extends'.")?;
+            let Token::Identifier(super_name) = &super_token.token else {
+                return Err(self.error_with_context(
+                    "Expect superclass name after 'extends'.",
+                    super_token.line,
+                    super_token.column,
+                ));
+            };
+            Some(super_name.clone())
+        } else {
+            None
+        };
+
+        self.consume(&Token::LeftBrace, "Expect '{' before class body.")?;
+
+        let mut methods = Vec::new();
+        while !self.check(&Token::RightBrace) && !self.is_at_end() {
+            if self.check(&Token::Newline) {
+                self.advance();
+                continue;
+            }
+            if self.check(&Token::Comment) {
+                self.advance();
+                continue;
+            }
+
+            let is_pub_method = self.match_token(&Token::Pub);
+            self.consume(&Token::Function, "Expect 'function' for class method.")?;
+            let m = self.function_declaration_with_pub(is_pub_method)?;
+            methods.push(m);
+        }
+
+        self.consume(&Token::RightBrace, "Expect '}' after class body.")?;
+        Ok(Stmt::ClassDeclaration {
+            pub_flag,
+            name: name.clone(),
+            superclass,
+            methods,
+        })
+    }
+
     // Parse a print statement
     fn print_statement(&mut self, print_type: &str) -> Result<Stmt, String> {
-        let (format_expr, arguments) = if self.match_token(&Token::LeftParen) {
+        let has_paren = self.match_token(&Token::LeftParen);
+        // Position of the format string, used to locate `{name}` placeholders inside it.
+        let (format_line, format_column) = (self.peek().line, self.peek().column);
+        let (mut format_expr, mut arguments) = if has_paren {
             // Parenthesized form: print("{}", name3);
             let format_expr = self.expression()?;
             let mut arguments = Vec::new();
@@ -98,6 +207,44 @@ impl Parser {
             }
             (format_expr, arguments)
         };
+
+        // Enhancement: If format_expr is a string literal, extract {var} patterns
+        if let Expr::String(ref mut s) = format_expr {
+            let mut new_args = Vec::new();
+            let mut new_s = String::new();
+            let mut last = 0;
+            for (i, _mat) in s.match_indices('{').collect::<Vec<_>>() {
+                if let Some(end) = s[i + 1..].find('}') {
+                    let var_name = &s[i + 1..i + 1 + end];
+                    // Only allow valid identifier names (so literal text like "{0}" is left alone)
+                    let starts_like_identifier = var_name
+                        .chars()
+                        .next()
+                        .is_some_and(|c| c.is_alphabetic() || c == '_');
+                    if starts_like_identifier
+                        && var_name.chars().all(|c| c.is_alphanumeric() || c == '_')
+                    {
+                        new_s.push_str(&s[last..i]);
+                        new_s.push_str("{}");
+                        new_args.push(Expr::Identifier {
+                            name: var_name.to_string(),
+                            line: format_line,
+                            // +1 for the opening quote, +1 for the '{'
+                            column: format_column + s[..i].chars().count() + 2,
+                        });
+                        last = i + end + 2;
+                    }
+                }
+            }
+            new_s.push_str(&s[last..]);
+            if !new_args.is_empty() {
+                *s = new_s;
+                // Only add extracted args if not already present
+                if arguments.is_empty() {
+                    arguments = new_args;
+                }
+            }
+        }
 
         self.consume(&Token::Semicolon, "Expect ';' after value.")?;
         Ok(match print_type {
@@ -134,7 +281,11 @@ impl Parser {
             loop {
                 let name_token = self.consume_identifier("Expect identifier in import list")?;
                 if let Token::Identifier(name) = &name_token.token {
-                    names.push(name.clone());
+                    names.push(ImportName {
+                        name: name.clone(),
+                        line: name_token.line,
+                        column: name_token.column,
+                    });
                 } else {
                     return Err(format!(
                         "Invalid identifier in import list at line {line} column {column}",
@@ -152,7 +303,11 @@ impl Parser {
             // Single name: GET Alpha from math.pg;
             let name_token = self.consume_identifier("Expect identifier after GET")?;
             if let Token::Identifier(name) = &name_token.token {
-                names.push(name.clone());
+                names.push(ImportName {
+                    name: name.clone(),
+                    line: name_token.line,
+                    column: name_token.column,
+                });
             } else {
                 return Err(format!(
                     "Invalid identifier after GET at line {line} column {column}",
@@ -181,6 +336,9 @@ impl Parser {
 
         // First part of the path
         let first_part = self.consume_identifier("Expect module path")?;
+        let module_line = first_part.line;
+        let module_column = first_part.column;
+
         if let Token::Identifier(part) = &first_part.token {
             module_parts.push(part.clone());
         } else {
@@ -210,11 +368,15 @@ impl Parser {
 
         self.consume(&Token::Semicolon, "Expect ';' after import statement")?;
 
-        Ok(Stmt::Import { names, module })
+        Ok(Stmt::Import {
+            names,
+            module,
+            module_line,
+            module_column,
+        })
     }
 
-    // Parse a variable declaration
-    fn var_declaration(&mut self) -> Result<Stmt, String> {
+    fn var_declaration_with_pub(&mut self, pub_flag: bool) -> Result<Stmt, String> {
         let name_token = self.consume_identifier("Expect variable name.")?; // Expect an identifier
         let name = if let Token::Identifier(n) = &name_token.token {
             n.clone() // Get the variable name
@@ -225,6 +387,14 @@ impl Parser {
                 column = name_token.column
             )); // Error if not an identifier
         };
+
+        // Check for optional type annotation: let name: type = ...
+        let type_annotation = if self.match_token(&Token::Colon) {
+            Some(self.parse_type_annotation()?)
+        } else {
+            None
+        };
+
         let initializer = if self.match_token(&Token::Assign) {
             // Check for initializer
             Some(self.expression()?) // Parse the initializer expression
@@ -232,11 +402,15 @@ impl Parser {
             None // No initializer
         };
         self.consume(&Token::Semicolon, "Expect ';' after variable declaration.")?; // Expect a semicolon
-        Ok(Stmt::VarDeclaration { name, initializer }) // Return a VarDeclaration statement
+        Ok(Stmt::VarDeclaration {
+            pub_flag,
+            name,
+            type_annotation,
+            initializer,
+        }) // Return a VarDeclaration statement
     }
 
-    // Parse a function declaration
-    fn function_declaration(&mut self) -> Result<Stmt, String> {
+    fn function_declaration_with_pub(&mut self, pub_flag: bool) -> Result<Stmt, String> {
         let name_token = self.consume_identifier("Expect function name.")?; // Expect function name
         let name = if let Token::Identifier(n) = &name_token.token {
             n.clone() // Get the function name
@@ -248,28 +422,69 @@ impl Parser {
             )); // Error if not an identifier
         };
 
+        // Optional generic params: function name<T, U>(...)
+        let generics = if self.match_token(&Token::Less) {
+            let mut gens = Vec::new();
+            loop {
+                let t = self.consume_identifier("Expect generic type parameter name.")?;
+                let gen_name = if let Token::Identifier(n) = &t.token {
+                    n.clone()
+                } else {
+                    return Err(self.error_with_context(
+                        "Invalid generic parameter name.",
+                        t.line,
+                        t.column,
+                    ));
+                };
+                if gens.contains(&gen_name) {
+                    return Err(self.error_with_context(
+                        &format!("Duplicate generic parameter '{gen_name}'."),
+                        t.line,
+                        t.column,
+                    ));
+                }
+                gens.push(gen_name);
+                if !self.match_token(&Token::Comma) {
+                    break;
+                }
+            }
+            self.consume(&Token::Greater, "Expect '>' after generic parameters.")?;
+            gens
+        } else {
+            Vec::new()
+        };
+
         self.consume(&Token::LeftParen, "Expect '(' after function name.")?; // Expect '('
 
-        let mut parameters = Vec::new(); // Store parameter names
+        let mut parameters = Vec::new(); // Store parameters with type annotations
+
+        let prev_type_params = std::mem::replace(&mut self.active_type_params, generics.clone());
 
         // Parse parameters
         if !self.check(&Token::RightParen) {
             loop {
-                let param_token = self.consume_identifier("Expect parameter name.")?; // Expect parameter
-                if let Token::Identifier(param_name) = &param_token.token {
-                    parameters.push(param_name.clone()); // Add parameter to list
-                } else {
-                    return Err(format!(
-                        "Invalid parameter name. at line {line} column {column}",
-                        line = param_token.line,
-                        column = param_token.column
-                    )); // Error if not identifier
-                }
+                let param = self.parse_function_parameter()?; // Parse parameter with optional type
+                parameters.push(param);
 
                 if !self.match_token(&Token::Comma) {
                     // Check for comma
                     break; // No comma, end of parameters
                 }
+            }
+        }
+
+        // Validate optional parameters are trailing (no required params after an optional one)
+        if parameters.iter().any(|p| p.optional) {
+            let first_optional_idx = parameters
+                .iter()
+                .position(|p| p.optional)
+                .unwrap_or(parameters.len());
+            if parameters[first_optional_idx..].iter().any(|p| !p.optional) {
+                return Err(self.error_with_context(
+                    "Optional parameters must be trailing (no required parameters after an optional parameter).",
+                    self.previous().line,
+                    self.previous().column,
+                ));
             }
         }
 
@@ -289,10 +504,14 @@ impl Parser {
         }
         self.consume(&Token::RightBrace, "Expect '}' after function body.")?; // Expect '}'
 
+        self.active_type_params = prev_type_params;
+
         let body = Box::new(Stmt::Block(body_statements)); // Create block statement
 
         Ok(Stmt::FunctionDeclaration {
+            pub_flag,
             name,
+            generics,
             parameters,
             body,
         }) // Return function declaration
@@ -324,6 +543,45 @@ impl Parser {
         self.consume(&Token::RightParen, "Expect ')' after condition.")?; // Expect ')'
         let body = Box::new(self.statement()?); // Parse the loop body
         Ok(Stmt::While { condition, body }) // Return a While statement
+    }
+
+    // Parse a for statement
+    fn for_statement(&mut self) -> Result<Stmt, String> {
+        self.consume(&Token::LeftParen, "Expect '(' after 'for'.")?; // Expect '('
+
+        // Parse initialization (optional)
+        let init = if self.check(&Token::Semicolon) {
+            None
+        } else {
+            Some(Box::new(self.statement()?))
+        };
+
+        // Parse condition (optional)
+        let condition = if self.check(&Token::Semicolon) {
+            None
+        } else {
+            let cond = self.expression()?;
+            self.consume(&Token::Semicolon, "Expect ';' after condition.")?;
+            Some(cond)
+        };
+
+        // Parse update (optional)
+        let update = if self.check(&Token::RightParen) {
+            None
+        } else {
+            let upd = self.expression()?;
+            Some(Box::new(upd))
+        };
+
+        self.consume(&Token::RightParen, "Expect ')' after for clause.")?; // Expect ')'
+        let body = Box::new(self.statement()?); // Parse the loop body
+
+        Ok(Stmt::For {
+            init,
+            condition,
+            update,
+            body,
+        })
     }
 
     // Parse a block statement (a sequence of statements in braces)
@@ -361,10 +619,14 @@ impl Parser {
             // Check for assignment
             let _equals = self.previous(); // Get the '=' token
             let value = self.assignment()?; // Parse the right-hand side
-            if let Expr::Identifier(name) = expr {
+            if let Expr::Identifier { name, .. } = expr {
+                let line = self.previous().line;
+                let column = self.previous().column;
                 return Ok(Expr::Assignment {
                     name,
                     value: Box::new(value),
+                    line,
+                    column,
                 }); // Return Assignment expression
             }
             return Err(format!(
@@ -372,6 +634,20 @@ impl Parser {
                 line = self.previous().line,
                 column = self.previous().column
             )); // Error if not an identifier
+        }
+        // Ternary operator parsing: condition ? then : else
+        if self.match_token(&Token::QuestionMark) {
+            let then_branch = self.expression()?;
+            self.consume(
+                &Token::Colon,
+                "Expect ':' in ternary expression after '?' branch",
+            )?;
+            let else_branch = self.expression()?;
+            return Ok(Expr::Ternary {
+                condition: Box::new(expr),
+                then_branch: Box::new(then_branch),
+                else_branch: Box::new(else_branch),
+            });
         }
         Ok(expr) // Return the parsed expression
     }
@@ -449,14 +725,18 @@ impl Parser {
         Ok(expr) // Return the parsed expression
     }
 
-    // Parse a factor expression (*, /)
+    // Parse a factor expression (*, /, **)
     fn factor(&mut self) -> Result<Expr, String> {
         let mut expr = self.unary()?; // Parse unary expression
-        while self.match_token(&Token::Star) || self.match_token(&Token::Slash) {
+        while self.match_token(&Token::Star)
+            || self.match_token(&Token::Slash)
+            || self.match_token(&Token::DoubleAsterisk)
+        {
             let previous_token = self.previous();
             let operator = match previous_token.token {
                 Token::Star => BinaryOp::Multiply, // Map to BinaryOp::Multiply
                 Token::Slash => BinaryOp::Divide,  // Map to BinaryOp::Divide
+                Token::DoubleAsterisk => BinaryOp::Power, // Map to BinaryOp::Power
                 _ => unreachable!(),               // Should not happen
             };
             let right = self.unary()?; // Parse right operand
@@ -471,14 +751,54 @@ impl Parser {
         Ok(expr) // Return the parsed expression
     }
 
-    // Parse a unary expression (-)
+    // Parse a unary expression (-, ++, --)
     fn unary(&mut self) -> Result<Expr, String> {
-        if self.match_token(&Token::Minus) {
-            let operator = UnaryOp::Minus; // Only minus is supported
-            let operand = self.unary()?; // Parse the operand
+        if self.match_token(&Token::Bang) {
+            let operator = UnaryOp::Not;
+            let line = self.previous().line;
+            let column = self.previous().column;
+            let operand = self.unary()?;
             return Ok(Expr::Unary {
                 operator,
                 operand: Box::new(operand),
+                line,
+                column,
+            });
+        }
+        if self.match_token(&Token::Minus) {
+            let operator = UnaryOp::Minus; // Only minus is supported
+            let operand = self.unary()?; // Parse the operand
+            let line = self.previous().line;
+            let column = self.previous().column;
+            return Ok(Expr::Unary {
+                operator,
+                operand: Box::new(operand),
+                line,
+                column,
+            });
+        }
+        if self.match_token(&Token::DoublePlus) {
+            let operator = UnaryOp::Increment; // Prefix increment
+            let operand = self.unary()?; // Parse the operand
+            let line = self.previous().line;
+            let column = self.previous().column;
+            return Ok(Expr::Unary {
+                operator,
+                operand: Box::new(operand),
+                line,
+                column,
+            });
+        }
+        if self.match_token(&Token::DoubleMinus) {
+            let operator = UnaryOp::Decrement; // Prefix decrement
+            let operand = self.unary()?; // Parse the operand
+            let line = self.previous().line;
+            let column = self.previous().column;
+            return Ok(Expr::Unary {
+                operator,
+                operand: Box::new(operand),
+                line,
+                column,
             });
         }
         self.primary() // Otherwise, parse as primary expression
@@ -492,7 +812,52 @@ impl Parser {
             Token::String(s) => Ok(Expr::String(s.clone())), // String literal
             Token::True => Ok(Expr::Boolean(true)),   // true literal
             Token::False => Ok(Expr::Boolean(false)), // false literal
-            Token::Identifier(name) => Ok(Expr::Identifier(name.clone())), // Identifier
+            Token::Identifier(name) => Ok(Expr::Identifier {
+                name: name.clone(),
+                line: token.line,
+                column: token.column,
+            }),
+            Token::This => Ok(Expr::This {
+                line: token.line,
+                column: token.column,
+            }),
+            Token::Super => {
+                self.consume(&Token::Dot, "Expect '.' after 'super'")?;
+                let method_token = self.consume_identifier("Expect method name after 'super.'")?;
+                let Token::Identifier(method) = &method_token.token else {
+                    return Err(self.error_with_context(
+                        "Expect method name after 'super.'",
+                        method_token.line,
+                        method_token.column,
+                    ));
+                };
+                self.consume(&Token::LeftParen, "Expect '(' after super method name.")?;
+                let arguments = self.call_arguments(false, "Expect ')' after arguments.")?;
+                Ok(Expr::SuperMethodCall {
+                    method: method.clone(),
+                    arguments,
+                    line: token.line,
+                    column: token.column,
+                })
+            }
+            Token::New => {
+                let name_token = self.consume_identifier("Expect class name after 'new'.")?;
+                let Token::Identifier(class_name) = &name_token.token else {
+                    return Err(self.error_with_context(
+                        "Expect class name after 'new'.",
+                        name_token.line,
+                        name_token.column,
+                    ));
+                };
+                self.consume(&Token::LeftParen, "Expect '(' after class name.")?;
+                let arguments = self.call_arguments(false, "Expect ')' after arguments.")?;
+                Ok(Expr::New {
+                    class_name: class_name.clone(),
+                    arguments,
+                    line: token.line,
+                    column: token.column,
+                })
+            }
             Token::LeftParen => {
                 let expr = self.expression()?; // Parse the inner expression
                 self.consume(&Token::RightParen, "Expect ')' after expression.")?; // Expect ')'
@@ -503,204 +868,140 @@ impl Parser {
                 let mut elements = Vec::new();
                 if !self.check(&Token::RightBracket) {
                     loop {
-                        elements.push(self.expression()?);
+                        elements.push(self.expression()?); // Parse array element
                         if !self.match_token(&Token::Comma) {
-                            break;
+                            break; // Exit if no more commas
                         }
                     }
                 }
-                self.consume(&Token::RightBracket, "Expect ']' after array elements.")?;
-                Ok(Expr::FixedArray(elements))
+                self.consume(&Token::RightBracket, "Expect ']' after array elements.")?; // Expect ']'
+                Ok(Expr::FixedArray(elements)) // Return FixedArray expression
             }
             Token::LeftBrace => {
                 // Parse dynamic array: {a, b, c}
                 let mut elements = Vec::new();
                 if !self.check(&Token::RightBrace) {
                     loop {
-                        elements.push(self.expression()?);
+                        elements.push(self.expression()?); // Parse array element
                         if !self.match_token(&Token::Comma) {
-                            break;
+                            break; // Exit if no more commas
                         }
                     }
                 }
-                self.consume(&Token::RightBrace, "Expect '}' after array elements.")?;
-                Ok(Expr::DynamicArray(elements))
+                self.consume(&Token::RightBrace, "Expect '}' after array elements.")?; // Expect '}'
+                Ok(Expr::DynamicArray(elements)) // Return DynamicArray expression
             }
-            _ => Err(format!(
-                "Expect expression. Got {token:?} at line {line} column {column}",
-                token = token.token,
-                line = token.line,
-                column = token.column
-            )), // Error for invalid primary
+            Token::Nil => Ok(Expr::Nil), // nil literal
+            _ => Err(self.error_with_context("Expect expression.", token.line, token.column)), // Error for unexpected tokens
         }?;
 
-        // Check for function calls
-        while self.check(&Token::LeftParen) {
-            self.advance(); // consume '('
+        // Check for postfix operators (++, --)
+        expr = self.postfix(expr)?;
 
-            // Parse arguments
-            let mut arguments = Vec::new();
-            if !self.check(&Token::RightParen) {
-                // Check if this is an Object() call to support => syntax
-                if let Expr::Identifier(name) = &expr {
-                    if name == "Object" {
-                        arguments = self.parse_object_arguments()?;
-                    } else {
-                        arguments = self.parse_regular_arguments()?;
-                    }
-                } else {
-                    arguments = self.parse_regular_arguments()?;
-                }
-            }
+        // Check for method calls and array indexing
+        expr = self.call_and_index(expr)?;
 
-            self.consume(&Token::RightParen, "Expect ')' after arguments.")?;
+        Ok(expr) // Return the parsed expression
+    }
 
-            // Convert identifier to function call
-            if let Expr::Identifier(name) = expr {
-                expr = Expr::FunctionCall { name, arguments };
-            } else {
-                return Err(format!("Only identifiers can be called as functions. Got {expr:?} at line {line} column {column}", expr = expr, line = token.line, column = token.column));
-            }
-        }
-
-        // Check for method calls
-        while self.check(&Token::Dot) {
-            self.advance(); // consume '.'
-            let method_name = match &self.peek().token {
-                Token::Identifier(name) => name.clone(),
-                Token::Get => "get".to_string(), // Handle 'get' as method name
-                _ => {
-                    return Err(format!(
-                        "Expect method name after '.'. at line {line} column {column}",
-                        line = self.peek().line,
-                        column = self.peek().column
-                    ))
-                }
+    // Parse postfix expressions (++, --)
+    fn postfix(&mut self, mut expr: Expr) -> Result<Expr, String> {
+        while self.match_token(&Token::DoublePlus) || self.match_token(&Token::DoubleMinus) {
+            let previous_token = self.previous();
+            let operator = match previous_token.token {
+                Token::DoublePlus => crate::ast::PostfixOp::Increment,
+                Token::DoubleMinus => crate::ast::PostfixOp::Decrement,
+                _ => unreachable!(),
             };
-            self.advance(); // consume method name
-
-            // Parse method arguments based on method type
-            let argument = if method_name == "replaceChar" {
-                // Special case for replaceChar with backtick syntax
-                self.consume(&Token::Backtick, "Expect '`' after 'replaceChar'")?;
-                let from = self.parse_transform("from")?;
-
-                self.consume(&Token::Arrow, "Expect '->' in transform")?;
-
-                let to = self.parse_transform("to")?;
-
-                self.consume(&Token::Backtick, "Expect '`' to close transform")?;
-
-                Expr::Transform { from, to }
-            } else if method_name == "push" {
-                // push method requires an argument
-                self.consume(&Token::LeftParen, "Expect '(' after 'push'")?;
-                let arg = self.expression()?;
-                self.consume(&Token::RightParen, "Expect ')' after push argument")?;
-                arg
-            } else if method_name == "pop"
-                || method_name == "length"
-                || method_name == "clear"
-                || method_name == "reverse"
-                || method_name == "toUpper"
-                || method_name == "toLower"
-                || method_name == "trim"
-                || method_name == "getYear"
-                || method_name == "getMonth"
-                || method_name == "getDay"
-                || method_name == "keys"
-            {
-                // These methods don't take arguments
-                self.consume(&Token::LeftParen, "Expect '(' after method name")?;
-                self.consume(&Token::RightParen, "Expect ')' after method name")?;
-                Expr::Nil // Use Nil as placeholder for no argument
-            } else if method_name == "insert" || method_name == "set" {
-                // These methods take two arguments: (arg1, arg2)
-                self.consume(&Token::LeftParen, "Expect '(' after method name")?;
-                let arg1 = self.expression()?;
-                self.consume(&Token::Comma, "Expect ',' between arguments")?;
-                let arg2 = self.expression()?;
-                self.consume(&Token::RightParen, "Expect ')' after arguments")?;
-                Expr::Binary {
-                    left: Box::new(arg1),
-                    operator: crate::ast::BinaryOp::Add, // Use Add as placeholder, will be ignored
-                    right: Box::new(arg2),
-                    line: 0,
-                    column: 0,
-                }
-            } else if method_name == "remove" || method_name == "get" || method_name == "has" {
-                // These methods take one argument
-                self.consume(&Token::LeftParen, "Expect '(' after method name")?;
-                let arg = self.expression()?;
-                self.consume(&Token::RightParen, "Expect ')' after argument")?;
-                arg
-            } else if method_name == "format" {
-                // format method takes one argument
-                self.consume(&Token::LeftParen, "Expect '(' after method name")?;
-                let arg = self.expression()?;
-                self.consume(&Token::RightParen, "Expect ')' after argument")?;
-                arg
-            } else {
-                return Err(format!(
-                    "Unsupported method: {method_name} at line {line} column {column}",
-                    method_name = method_name,
-                    line = token.line,
-                    column = token.column
-                ));
-            };
-
-            expr = Expr::MethodCall {
-                object: Box::new(expr),
-                method: method_name,
-                argument: Box::new(argument),
+            expr = Expr::Postfix {
+                operand: Box::new(expr),
+                operator,
+                line: previous_token.line,
+                column: previous_token.column,
             };
         }
-
-        // Check for array indexing
-        while self.check(&Token::LeftBracket) {
-            self.advance(); // consume '['
-            let index = self.expression()?; // Parse the index expression
-            self.consume(&Token::RightBracket, "Expect ']' after array index.")?;
-
-            expr = Expr::Index {
-                array: Box::new(expr),
-                index: Box::new(index),
-            };
-        }
-
         Ok(expr)
     }
 
-    fn parse_transform(&mut self, transform_type: &str) -> Result<String, String> {
-        if self.match_token(&Token::LeftBrace) {
-            // Handle {var} syntax
-            if let Token::Identifier(name) = &self.peek().token {
-                let var = name.clone();
-                self.advance();
-                self.consume(&Token::RightBrace, "Expect '}' after variable name")?;
-                Ok(var)
+    // Parse postfix calls, method calls and indexing, in any order and any number:
+    // f(x), obj.m(x), arr[i], arr[i].m(), obj.m()[0].n(), ...
+    fn call_and_index(&mut self, mut expr: Expr) -> Result<Expr, String> {
+        loop {
+            if self.check(&Token::LeftParen) {
+                let Expr::Identifier { name, line, column } = expr else {
+                    let paren = self.peek().clone();
+                    return Err(self.error_with_context(
+                        "Only named functions can be called; use obj.method(...) for methods.",
+                        paren.line,
+                        paren.column,
+                    ));
+                };
+                self.advance(); // consume '('
+                                // Object() also accepts `key => value` pairs, sugar for `key, value`.
+                let arguments =
+                    self.call_arguments(name == "Object", "Expect ')' after arguments.")?;
+                expr = Expr::FunctionCall {
+                    name,
+                    arguments,
+                    line,
+                    column,
+                };
+            } else if self.match_token(&Token::Dot) {
+                let method_token = self.peek().clone();
+                let method_name = match &method_token.token {
+                    Token::Identifier(name) => name.clone(),
+                    Token::Get => "get".to_string(), // Handle 'get' as method name
+                    _ => {
+                        return Err(self.error_with_context(
+                            "Expect method name after '.'.",
+                            method_token.line,
+                            method_token.column,
+                        ))
+                    }
+                };
+                self.advance(); // consume method name
+                self.consume(&Token::LeftParen, "Expect '(' after method name")?;
+                let arguments = self.call_arguments(false, "Expect ')' after method arguments")?;
+                expr = Expr::MethodCall {
+                    object: Box::new(expr),
+                    method: method_name,
+                    arguments,
+                    line: method_token.line,
+                    column: method_token.column,
+                };
+            } else if self.check(&Token::LeftBracket) {
+                let bracket = self.advance(); // consume '['
+                let index = self.expression()?;
+                self.consume(&Token::RightBracket, "Expect ']' after index.")?;
+                expr = Expr::Index {
+                    array: Box::new(expr),
+                    index: Box::new(index),
+                    line: bracket.line,
+                    column: bracket.column,
+                };
             } else {
-                Err(format!(
-                    "Expect variable name in transform at line {line} column {column}",
-                    line = self.peek().line,
-                    column = self.peek().column
-                ))
-            }
-        } else {
-            // Continue without requiring {var}
-            if let Token::Identifier(name) = &self.peek().token {
-                let var = name.clone();
-                self.advance();
-                Ok(var)
-            } else {
-                Err(format!(
-                    "Expect '{transform_type}' pattern in transform at line {line} column {column}",
-                    transform_type = transform_type,
-                    line = self.peek().line,
-                    column = self.peek().column
-                ))
+                return Ok(expr);
             }
         }
+    }
+
+    // Parse comma-separated call arguments after '(' up to and including ')'.
+    // With `allow_pairs`, `key => value` is accepted as sugar for `key, value`.
+    fn call_arguments(&mut self, allow_pairs: bool, close_msg: &str) -> Result<Vec<Expr>, String> {
+        let mut arguments = Vec::new();
+        if !self.check(&Token::RightParen) {
+            loop {
+                arguments.push(self.expression()?);
+                if allow_pairs && self.match_token(&Token::AssignRight) {
+                    arguments.push(self.expression()?);
+                }
+                if !self.match_token(&Token::Comma) {
+                    break;
+                }
+            }
+        }
+        self.consume(&Token::RightParen, close_msg)?;
+        Ok(arguments)
     }
 
     // Check if the current token matches the given token type
@@ -750,11 +1051,9 @@ impl Parser {
         if self.check(token_type) {
             Ok(self.advance()) // Return the token
         } else {
-            Err(format!(
-                "{message} at line {line} column {column}",
-                line = self.peek().line,
-                column = self.peek().column
-            )) // Error if not matched
+            let token = self.peek();
+            Err(self.error_with_context(message, token.line, token.column))
+            // Error if not matched
         }
     }
 
@@ -763,49 +1062,179 @@ impl Parser {
         let token = self.advance(); // Get the next token
         match &token.token {
             Token::Identifier(_) => Ok(token), // Return if it's an identifier
+            Token::Let
+            | Token::If
+            | Token::Else
+            | Token::While
+            | Token::For
+            | Token::Break
+            | Token::Print
+            | Token::PrintLn
+            | Token::PrintErr
+            | Token::Function
+            | Token::Class
+            | Token::Extends
+            | Token::New
+            | Token::This
+            | Token::Super
+            | Token::True
+            | Token::False
+            | Token::Return
+            | Token::Get
+            | Token::From
+            | Token::Pub
+            | Token::IntType
+            | Token::FloatType
+            | Token::StringType
+            | Token::BoolType
+            | Token::ArrayType
+            | Token::ObjectType
+            | Token::DateType
+            | Token::NilType => {
+                // This is a keyword, which cannot be used as an identifier
+                Err(self.error_with_context(
+                    &format!(
+                        "Cannot use reserved keyword '{:?}' as an identifier",
+                        token.token
+                    ),
+                    token.line,
+                    token.column,
+                ))
+            }
+            _ => Err(self.error_with_context(message, token.line, token.column)), // Error otherwise
+        }
+    }
+
+    // Parse a type annotation with support for union types (Type1 | Type2)
+    fn parse_type_annotation(&mut self) -> Result<TypeAnnotation, String> {
+        let mut types = vec![self.parse_single_type_annotation()?];
+
+        // Check for union types (Type1 | Type2)
+        while self.match_token(&Token::Pipe) {
+            let next_type = self.parse_single_type_annotation()?;
+
+            // Validate no duplicate types in union
+            if types.contains(&next_type) {
+                return Err(format!(
+                    "Duplicate type '{}' in union type at line {} column {}",
+                    self.type_annotation_to_string(&next_type),
+                    self.previous().line,
+                    self.previous().column
+                ));
+            }
+
+            types.push(next_type);
+        }
+
+        if types.len() == 1 {
+            Ok(types.into_iter().next().unwrap())
+        } else {
+            Ok(TypeAnnotation::Union(types))
+        }
+    }
+
+    // Parse a single type annotation
+    fn parse_single_type_annotation(&mut self) -> Result<TypeAnnotation, String> {
+        let token = self.advance();
+        match token.token {
+            Token::IntType => Ok(TypeAnnotation::Integer),
+            Token::FloatType => Ok(TypeAnnotation::Float),
+            Token::StringType => Ok(TypeAnnotation::String),
+            Token::BoolType => Ok(TypeAnnotation::Boolean),
+            Token::DateType => Ok(TypeAnnotation::Date),
+            Token::ObjectType => Ok(TypeAnnotation::Object),
+            Token::NilType => Ok(TypeAnnotation::Nil),
+            Token::ArrayType => {
+                // Parse array type: array<element_type>
+                self.consume(&Token::Less, "Expect '<' after 'array'")?;
+                let element_type = self.parse_single_type_annotation()?;
+                self.consume(&Token::Greater, "Expect '>' after array element type")?;
+                Ok(TypeAnnotation::Array(Box::new(element_type)))
+            }
+            Token::Identifier(type_name) => {
+                // Support for type names as identifiers (Integer, String, etc.)
+                match type_name.as_str() {
+                    "Integer" => Ok(TypeAnnotation::Integer),
+                    "Float" => Ok(TypeAnnotation::Float),
+                    "String" => Ok(TypeAnnotation::String),
+                    "Boolean" => Ok(TypeAnnotation::Boolean),
+                    "Object" => Ok(TypeAnnotation::Object),
+                    "Date" => Ok(TypeAnnotation::Date),
+                    "Nil" => Ok(TypeAnnotation::Nil),
+                    _ => {
+                        if self.active_type_params.iter().any(|t| t == &type_name) {
+                            Ok(TypeAnnotation::TypeVar(type_name))
+                        } else {
+                            Err(format!(
+                                "Unknown type '{}' at line {} column {}",
+                                type_name, token.line, token.column
+                            ))
+                        }
+                    }
+                }
+            }
             _ => Err(format!(
-                "{message} at line {line} column {column}",
-                line = token.line,
-                column = token.column
-            )), // Error otherwise
+                "Expect type annotation, got {:?} at line {} column {}",
+                token.token, token.line, token.column
+            )),
         }
     }
 
-    // Parse regular function arguments (comma-separated)
-    fn parse_regular_arguments(&mut self) -> Result<Vec<Expr>, String> {
-        let mut arguments = Vec::new();
-        loop {
-            arguments.push(self.expression()?);
-            if !self.match_token(&Token::Comma) {
-                break;
-            }
+    /// Parse a function parameter with optional type annotation
+    /// Syntax: name: Type | name?: Type | name: Type1 | Type2
+    fn parse_function_parameter(&mut self) -> Result<FunctionParameter, String> {
+        let param_token = self.consume_identifier("Expect parameter name.")?;
+        let param_name = if let Token::Identifier(name) = &param_token.token {
+            name.clone()
+        } else {
+            return Err(format!(
+                "Invalid parameter name at line {} column {}",
+                param_token.line, param_token.column
+            ));
+        };
+
+        // Check for optional parameter syntax (name?)
+        let optional = self.match_token(&Token::QuestionMark);
+
+        // Type annotation is mandatory (name: Type)
+        if !self.match_token(&Token::Colon) {
+            return Err(self.error_with_context(
+                &format!(
+                    "Parameter '{}' must have an explicit type annotation",
+                    param_name
+                ),
+                self.peek().line,
+                self.peek().column,
+            ));
         }
-        Ok(arguments)
+        let type_annotation = Some(self.parse_type_annotation()?);
+
+        Ok(FunctionParameter {
+            name: param_name,
+            type_annotation,
+            optional,
+        })
     }
 
-    // Parse Object() arguments supporting both comma-separated and => syntax
-    fn parse_object_arguments(&mut self) -> Result<Vec<Expr>, String> {
-        let mut arguments = Vec::new();
-        loop {
-            // Parse the first expression
-            let first = self.expression()?;
-
-            // Check if next token is =>
-            if self.match_token(&Token::AssignRight) {
-                // This is key => value syntax
-                let value = self.expression()?;
-                arguments.push(first);
-                arguments.push(value);
-            } else {
-                // This is regular comma-separated syntax (key, value, key, value, ...)
-                arguments.push(first);
+    /// Convert TypeAnnotation to string for error messages
+    fn type_annotation_to_string(&self, ty: &TypeAnnotation) -> String {
+        match ty {
+            TypeAnnotation::Integer => "Integer".to_string(),
+            TypeAnnotation::Float => "Float".to_string(),
+            TypeAnnotation::String => "String".to_string(),
+            TypeAnnotation::Boolean => "Boolean".to_string(),
+            TypeAnnotation::Object => "Object".to_string(),
+            TypeAnnotation::Date => "Date".to_string(),
+            TypeAnnotation::Nil => "Nil".to_string(),
+            TypeAnnotation::TypeVar(name) => name.clone(),
+            TypeAnnotation::Array(inner) => {
+                format!("Array<{}>", self.type_annotation_to_string(inner))
             }
-
-            // Check for comma separator
-            if !self.match_token(&Token::Comma) {
-                break;
-            }
+            TypeAnnotation::Union(types) => types
+                .iter()
+                .map(|t| self.type_annotation_to_string(t))
+                .collect::<Vec<_>>()
+                .join(" | "),
         }
-        Ok(arguments)
     }
 }

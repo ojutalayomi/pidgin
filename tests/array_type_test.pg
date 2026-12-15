@@ -1,0 +1,11 @@
+// Array type checking tests
+// expect: typecheck-error
+
+// Valid homogeneous array
+let numbers = [1, 2, 3, 4, 5];
+print "Numbers: ", numbers;
+
+// This should cause a type error - mixed types in fixed array
+let mixed = [1, "hello", 3];  // Should fail
+
+print "This shouldn't print if type checking catches the error";

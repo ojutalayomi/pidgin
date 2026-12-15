@@ -1,0 +1,11 @@
+get { isMatch, findAll, replace } from regex;
+
+let ok = isMatch("\\d+", "abc123");
+if (ok != true) { __assert_fail(); }
+
+let parts = findAll("[a-z]+", "ab12CD__ef");
+if (parts.length() != 2) { __assert_fail(); }
+
+let out = replace("\\s+", "a   b", "-");
+if (out != "a-b") { __assert_fail(); }
+

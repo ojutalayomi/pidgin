@@ -1,0 +1,10 @@
+function greet(name: String) {
+    print "Hello, " + name + "!";
+}
+
+function add(a: Integer | Float | String, b: Integer | Float | String) {
+    let result = a + b;
+    print "Result: " + result;
+}
+
+print "Functions declared successfully!";

@@ -1,0 +1,11 @@
+// Test duplicate type validation in unions
+
+// This should fail - duplicate String type
+function badUnion(value: String | String) {
+    return value;
+}
+
+// This should work - different types
+function goodUnion(value: String | Integer) {
+    return value;
+}

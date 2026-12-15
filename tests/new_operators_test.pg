@@ -1,0 +1,40 @@
+// Test for new operators: ** (exponentiation), ++ (increment), -- (decrement)
+printLn "Testing new operators:";
+
+// Test exponentiation (**)
+let a = 2;
+let b = 3;
+let result = a ** b;
+printLn "2 ** 3 = " + result;
+
+// Test prefix increment (++x)
+let x = 5;
+let prefix_inc = ++x;
+printLn "++5 = " + prefix_inc;
+
+// Test prefix decrement (--x)
+let y = 10;
+let prefix_dec = --y;
+printLn "--10 = " + prefix_dec;
+
+// Test postfix increment (x++)
+let c = 3;
+let postfix_inc = c++;
+printLn "3++ = " + postfix_inc;
+
+// Test postfix decrement (x--)
+let d = 7;
+let postfix_dec = d--;
+printLn "7-- = " + postfix_dec;
+
+// Test complex expressions
+let base = 2;
+let power = 4;
+let complex = (++base) ** (power--);
+printLn "Complex: (++2) ** (4--) = " + complex;
+
+// Test with floating point
+let float_result = 2.5 ** 2;
+printLn "2.5 ** 2 = " + float_result;
+
+printLn "All new operator tests completed!";

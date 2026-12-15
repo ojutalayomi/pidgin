@@ -1,0 +1,18 @@
+// Test <= operator specifically
+let a = 5;
+let b = 10;
+let c = 5;
+
+// Test <= in variable assignment
+let le_result = a <= b;
+printLn "{} <= {} = {}", a, b, le_result;
+
+// Test <= in print statement
+printLn "{} <= {} = {}", a, c, a <= c;
+
+// Test <= in if condition
+if (a <= b) {
+    printLn "a is less than or equal to b";
+} else {
+    printLn "a is greater than b";
+}

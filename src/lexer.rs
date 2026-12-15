@@ -39,13 +39,65 @@ impl Lexer {
 
             match self.current_char() {
                 // Match on the current character
-                '`' => {
+                '|' => {
                     self.advance();
-                    tokens.push(TokenInfo::new(Token::Backtick, line, column)); // Add a Backtick token
+                    if self.current_char() == '|' {
+                        self.advance();
+                        tokens.push(TokenInfo::new(Token::PipePipe, line, column));
+                    } else {
+                        tokens.push(TokenInfo::new(Token::Pipe, line, column));
+                    }
+                }
+                ':' => {
+                    self.advance();
+                    if self.current_char() == ':' {
+                        self.advance();
+                        tokens.push(TokenInfo::new(Token::ColonColon, line, column));
+                    } else if self.current_char() == '=' {
+                        self.advance();
+                        tokens.push(TokenInfo::new(Token::ColonEqual, line, column));
+                    } else {
+                        tokens.push(TokenInfo::new(Token::Colon, line, column));
+                    }
+                }
+                '?' => {
+                    self.advance();
+                    if self.current_char() == '?' {
+                        self.advance();
+                        tokens.push(TokenInfo::new(Token::DoubleQuestionMark, line, column));
+                    } else {
+                        tokens.push(TokenInfo::new(Token::QuestionMark, line, column));
+                    }
+                }
+                '&' => {
+                    self.advance();
+                    if self.current_char() == '&' {
+                        self.advance();
+                        tokens.push(TokenInfo::new(Token::DoubleAmpersand, line, column));
+                    }
+                }
+                '*' => {
+                    self.advance();
+                    if self.current_char() == '*' {
+                        self.advance();
+                        tokens.push(TokenInfo::new(Token::DoubleAsterisk, line, column));
+                    } else {
+                        tokens.push(TokenInfo::new(Token::Star, line, column));
+                    }
+                }
+                '`' => {
+                    let string_literal = self.scan_backtick_string()?; // Parse a backtick string literal
+                    tokens.push(TokenInfo::new(Token::String(string_literal), line, column));
+                    // Add a String token
                 }
                 '+' => {
-                    self.advance(); // Move to the next character
-                    tokens.push(TokenInfo::new(Token::Plus, line, column)); // Add a Plus token
+                    self.advance();
+                    if self.current_char() == '+' {
+                        self.advance();
+                        tokens.push(TokenInfo::new(Token::DoublePlus, line, column));
+                    } else {
+                        tokens.push(TokenInfo::new(Token::Plus, line, column));
+                    }
                 }
                 '-' => {
                     self.advance();
@@ -53,39 +105,40 @@ impl Lexer {
                         self.advance();
                         tokens.push(TokenInfo::new(Token::Arrow, line, column));
                     // Add an Arrow token
+                    } else if self.current_char() == '-' {
+                        self.advance();
+                        tokens.push(TokenInfo::new(Token::DoubleMinus, line, column));
                     } else {
-                        tokens.push(TokenInfo::new(Token::Minus, line, column));
                         // Add a Minus token
+                        tokens.push(TokenInfo::new(Token::Minus, line, column));
                     }
-                }
-                '*' => {
-                    self.advance();
-                    tokens.push(TokenInfo::new(Token::Star, line, column)); // Add a Star token
                 }
                 '.' => {
                     self.advance();
                     tokens.push(TokenInfo::new(Token::Dot, line, column)); // Add a Dot token
                 }
+                '#' => {
+                    self.advance();
+                    tokens.push(TokenInfo::new(Token::Comment, line, column));
+                    // Skip comment until end of line
+                    while !self.is_at_end() && self.current_char() != '\n' {
+                        self.advance(); // Skip each character in the comment
+                    }
+                }
                 '/' => {
                     self.advance();
                     if self.current_char() == '/' {
-                        // Check for comment
-                        // Skip comment until end of line
+                        // Line comment: skip until end of line
                         while !self.is_at_end() && self.current_char() != '\n' {
-                            self.advance(); // Skip each character in the comment
+                            self.advance();
                         }
+                    } else if self.current_char() == '*' {
+                        // Block comment: /* ... */ (also matches /** ... **/)
+                        self.advance(); // consume opening '*'
+                        self.skip_block_comment(line, column)?;
                     } else {
                         tokens.push(TokenInfo::new(Token::Slash, line, column));
                         // Add a Slash token
-                    }
-                }
-                ':' => {
-                    self.advance();
-                    if self.current_char() == '=' {
-                        self.advance();
-                        tokens.push(TokenInfo::new(Token::ColonEqual, line, column));
-                    } else {
-                        tokens.push(TokenInfo::new(Token::Colon, line, column));
                     }
                 }
                 '=' => {
@@ -109,30 +162,22 @@ impl Lexer {
                         tokens.push(TokenInfo::new(Token::NotEqual, line, column));
                     // Add a NotEqual token (!=)
                     } else {
-                        return Err(format!(
-                            "Unexpected character '!' at line {line}, column {column}"
-                        ));
+                        tokens.push(TokenInfo::new(Token::Bang, line, column));
                     }
                 }
                 '<' => {
                     self.advance();
                     if self.current_char() == '=' {
-                        match self.current_char() {
-                            '>' => {
-                                self.advance();
-                                tokens.push(TokenInfo::new(Token::Imply, line, column));
-                            }
-                            _ => {
-                                tokens.push(TokenInfo::new(Token::LessEqual, line, column));
-                            }
-                        }
-                    // Add a LessEqual token (<=)
+                        self.advance();
+                        tokens.push(TokenInfo::new(Token::LessEqual, line, column));
+                        // Add a LessEqual token (<=)
                     } else if self.current_char() == '-' {
                         self.advance();
                         tokens.push(TokenInfo::new(Token::ArrowLeft, line, column));
-                    // Add a ArrowLeft token (<-)
+                        // Add a ArrowLeft token (<-)
                     } else {
-                        tokens.push(TokenInfo::new(Token::Less, line, column)); // Add a Less token (<)
+                        tokens.push(TokenInfo::new(Token::Less, line, column));
+                        // Add a Less token (<)
                     }
                 }
                 '>' => {
@@ -158,8 +203,28 @@ impl Lexer {
                 }
                 '{' => {
                     self.advance();
-                    tokens.push(TokenInfo::new(Token::LeftBrace, line, column));
-                    // Add a LeftBrace token
+                    // Check if next char is a letter/underscore for identifier
+                    if self.current_char().is_ascii_alphabetic() || self.current_char() == '_' {
+                        let identifier = self.scan_identifier(); // Get the identifier
+                        if self.current_char() == '}' {
+                            self.advance(); // Consume the closing }
+                            tokens.push(TokenInfo::new(
+                                Token::Identifier(identifier),
+                                line,
+                                column,
+                            ));
+                        } else {
+                            tokens.push(TokenInfo::new(Token::LeftBrace, line, column));
+                            // Push identifier as separate token since no closing }
+                            tokens.push(TokenInfo::new(
+                                Token::Identifier(identifier),
+                                line,
+                                column,
+                            ));
+                        }
+                    } else {
+                        tokens.push(TokenInfo::new(Token::LeftBrace, line, column));
+                    }
                 }
                 '}' => {
                     self.advance();
@@ -264,6 +329,28 @@ impl Lexer {
         }
     }
 
+    // Skip a block comment that has already consumed the opening `/*`.
+    // Terminates at the first `*/`. The opening style `/**` and closing
+    // style `**/` are naturally supported because any leading/trailing `*`
+    // characters become part of the comment body.
+    // `start_line`/`start_column` point at the opening `/` for diagnostics.
+    fn skip_block_comment(&mut self, start_line: usize, start_column: usize) -> Result<(), String> {
+        while !self.is_at_end() {
+            if self.current_char() == '*' {
+                self.advance();
+                if self.current_char() == '/' {
+                    self.advance();
+                    return Ok(());
+                }
+            } else {
+                self.advance();
+            }
+        }
+        Err(format!(
+            "Unterminated block comment starting at line {start_line}, column {start_column}"
+        ))
+    }
+
     // Scan and return a string literal (handles escape sequences)
     fn scan_string(&mut self) -> Result<String, String> {
         self.advance(); // Skip opening quote
@@ -297,6 +384,42 @@ impl Lexer {
         }
 
         self.advance(); // Skip closing quote
+        Ok(value) // Return the string value
+    }
+
+    // Scan and return a backtick string literal (handles escape sequences)
+    fn scan_backtick_string(&mut self) -> Result<String, String> {
+        self.advance(); // Skip opening backtick
+        let mut value = String::new(); // Store the string value
+
+        while !self.is_at_end() && self.current_char() != '`' {
+            if self.current_char() == '\\' {
+                self.advance(); // Skip the backslash
+                match self.current_char() {
+                    'n' => value.push('\n'),  // Newline escape
+                    't' => value.push('\t'),  // Tab escape
+                    'r' => value.push('\r'),  // Carriage return escape
+                    '\\' => value.push('\\'), // Backslash escape
+                    '`' => value.push('`'),   // Backtick escape
+                    _ => {
+                        value.push('\\'); // Unknown escape, keep backslash
+                        value.push(self.current_char()); // Add the character
+                    }
+                }
+            } else {
+                value.push(self.current_char()); // Add normal character
+            }
+            self.advance(); // Move to next character
+        }
+
+        if self.is_at_end() {
+            return Err(format!(
+                "Unterminated backtick string at line {} column {}",
+                self.line, self.column
+            )); // Error if string not closed
+        }
+
+        self.advance(); // Skip closing backtick
         Ok(value) // Return the string value
     }
 
@@ -337,8 +460,10 @@ impl Lexer {
     fn keyword_or_identifier(&self, text: String) -> Token {
         // Handle case-sensitive keywords first
         match text.as_str() {
-            "printLn" => Token::PrintLn,   // printLn keyword (case-sensitive)
-            "printErr" => Token::PrintErr, // printErr keyword (case-sensitive)
+            "printLn" => Token::PrintLn,         // printLn keyword (case-sensitive)
+            "printErr" => Token::PrintErr,       // printErr keyword (case-sensitive)
+            "Object" => Token::Identifier(text), // Object function call (case-sensitive)
+            "Date" => Token::Identifier(text),   // Date function call (case-sensitive)
             _ => {
                 // Handle case-insensitive keywords
                 match text.to_lowercase().as_str() {
@@ -346,15 +471,32 @@ impl Lexer {
                     "if" => Token::If,             // if keyword
                     "else" => Token::Else,         // else keyword
                     "while" => Token::While,       // while keyword
+                    "for" => Token::For,           // for keyword
                     "break" => Token::Break,       // break keyword
                     "print" => Token::Print,       // print keyword
                     "function" => Token::Function, // function keyword
+                    "class" => Token::Class,       // class keyword
+                    "extends" => Token::Extends,   // extends keyword
+                    "new" => Token::New,           // new keyword
+                    "this" => Token::This,         // this keyword
+                    "super" => Token::Super,       // super keyword
                     "true" => Token::True,         // true keyword
                     "false" => Token::False,       // false keyword
+                    "nil" => Token::Nil,           // nil literal
                     "return" => Token::Return,     // return keyword
                     "get" => Token::Get,           // get keyword for imports
                     "from" => Token::From,         // from keyword for imports
+                    "pub" => Token::Pub,           // pub keyword
                     "<-" => Token::ArrowLeft,      // <- arrow token for imports
+                    "#" => Token::Comment,         // # comment token
+                    // Type annotation keywords
+                    "int" => Token::IntType,       // int type keyword
+                    "float" => Token::FloatType,   // float type keyword
+                    "string" => Token::StringType, // string type keyword
+                    "bool" => Token::BoolType,     // bool type keyword
+                    "array" => Token::ArrayType,   // array type keyword
+                    "object" => Token::ObjectType, // object type keyword (lowercase only)
+                    "date" => Token::DateType,     // date type keyword
                     _ => Token::Identifier(text),  // Otherwise, it's an identifier
                 }
             }

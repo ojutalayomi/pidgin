@@ -1,0 +1,16 @@
+/** Returns whether the regex `pattern` matches `text`. */
+pub function isMatch(pattern: String, text: String) {
+    return regex_isMatch(pattern, text);
+}
+
+pub function findAll(pattern: String, text: String) {
+    return regex_findAll(pattern, text);
+}
+
+pub function replace(pattern: String, text: String, replacement: String) {
+    if (!isMatch(pattern, text)) {
+        return text;
+    }
+    return regex_replace(pattern, text, replacement);
+}
+

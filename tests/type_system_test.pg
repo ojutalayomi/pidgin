@@ -1,0 +1,57 @@
+// Test the improved type system
+printLn "Testing enhanced type system...";
+
+// Test type inference for built-in functions
+let json_data = JSON_parse(`{"name": "John", "age": 30}`);
+printLn "JSON data type: {}", JSON_type(json_data);
+
+// Test array type checking
+let numbers = [1, 2, 3, 4, 5];
+printLn "Array length: {}", numbers.length();
+
+// Test dynamic array operations
+let dynamic = {1, 2, 3};
+dynamic.push(4);
+printLn "Dynamic array length: {}", dynamic.length();
+
+// Test string methods
+let text = "Hello World";
+let upper = text.toUpper();
+let lower = text.toLower();
+printLn "Original: {}, Upper: {}, Lower: {}", text, upper, lower;
+
+// Test object methods
+let person = Object("name", "Alice", "age", 25, "city", "New York");
+printLn "Person keys: {}", person.keys();
+printLn "Has name: {}", person.has("name");
+printLn "Age: {}", person.get("age");
+
+// Test date methods
+let today = Date();
+printLn "Today: {}", today.format("YYYY-MM-DD");
+printLn "Year: {}, Month: {}, Day: {}", today.getYear(), today.getMonth(), today.getDay();
+
+// Test ternary operator with type inference
+let condition = true;
+let result = condition ? "Success" : "Failure";
+printLn "Ternary result: {}", result;
+
+// Test type compatibility
+let mixed_array = [1, 2.5, 3]; // This should work with type widening
+printLn "Mixed array: {}", mixed_array;
+
+// Test JSON functions with proper typing
+let complex_json = JSON_parse(`{"users": [{"name": "Bob", "age": 30}], "active": true}`);
+printLn "Complex JSON type: {}", JSON_type(complex_json);
+printLn "Users count: {}", JSON_length(complex_json);
+
+// Test file I/O functions
+let test_content = "This is a test file";
+writeFile("test_output.txt", test_content);
+let read_content = readFile("test_output.txt");
+printLn "File content: {}", read_content;
+
+// Test error handling with better type messages
+let invalid_operation = 5 + "hello"; // This should give a clear type error message
+
+printLn "Type system test completed!";

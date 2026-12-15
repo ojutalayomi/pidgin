@@ -1,0 +1,75 @@
+# JSON Functions Test
+# This file tests all the JSON-related built-in functions
+
+# Test 1: Basic JSON parsing and stringification
+printLn "=== Test 1: Basic JSON parsing and stringification ===";
+let json_string = `{"name": "John", "age": 30, "city": "New York"}`;
+let parsed_object = JSON_parse(json_string);
+printLn "Original JSON: {}", json_string;
+printLn "Parsed object: {}", parsed_object;
+
+let stringified = JSON_stringify(parsed_object);
+printLn "Stringified back: {}", stringified;
+
+# Test 2: Pretty printing
+printLn "\n=== Test 2: Pretty printing ===";
+let complex_json = `{"users": [{"name": "Alice", "age": 25}, {"name": "Bob", "age": 30}], "total": 2}`;
+let complex_object = JSON_parse(complex_json);
+printLn "Complex JSON (pretty):";
+printLn "{}",  JSON_stringify_pretty(complex_object);
+
+# Test 3: Checking if keys exist
+printLn "\n=== Test 3: Key existence checks ===";
+let has_name = JSON_has_key(parsed_object, "name");
+let has_email = JSON_has_key(parsed_object, "email");
+printLn "Object has 'name' key: {}", has_name;
+printLn "Object has 'email' key: {}", has_email;
+
+# Test 4: Getting values by key
+printLn "\n=== Test 4: Getting values by key ===";
+let name_value = JSON_get(parsed_object, "name");
+let age_value = JSON_get(parsed_object, "age");
+let missing_value = JSON_get(parsed_object, "email");
+printLn "Name: {}", name_value;
+printLn "Age: {}", age_value;
+printLn "Missing key (email): {}", missing_value;
+
+# Test 5: Getting all keys
+printLn "\n=== Test 5: Getting all keys ===";
+let all_keys = JSON_keys(parsed_object);
+printLn "All keys: {}", all_keys;
+
+# Test 6: Getting all values
+printLn "\n=== Test 6: Getting all values ===";
+let all_values = JSON_values(parsed_object);
+printLn "All values: {}", all_values;
+
+# Test 7: Getting object/array length
+printLn "\n=== Test 7: Getting length ===";
+let obj_length = JSON_length(parsed_object);
+printLn "Object length: {}", obj_length;
+
+let users_array = JSON_get(complex_object, "users");
+let array_length = JSON_length(users_array);
+printLn "Users array length: {}", array_length;
+
+# Test 8: Checking JSON value types
+printLn "\n=== Test 8: Type checking ===";
+let name_type = JSON_type(name_value);
+let age_type = JSON_type(age_value);
+let users_type = JSON_type(users_array);
+let object_type = JSON_type(parsed_object);
+printLn "Name type: {}", name_type;
+printLn "Age type: {}", age_type;
+printLn "Users array type: {}", users_type;
+printLn "Main object type: {}", object_type;
+
+# Test 9: Working with arrays
+printLn "\n=== Test 9: Working with JSON arrays ===";
+let simple_array = `[1, 2, 3, 4, 5]`;
+let parsed_array = JSON_parse(simple_array);
+printLn "Array: {}", parsed_array;
+printLn "Array length: {}", JSON_length(parsed_array);
+printLn "Array type: {}", JSON_type(parsed_array);
+
+printLn "\n=== JSON Tests Complete ===";

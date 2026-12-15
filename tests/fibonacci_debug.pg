@@ -1,0 +1,49 @@
+// Debug version of fibonacci function
+let n = 10;
+
+function fibonacciList(n: Integer) {
+    printLn "Entering fibonacciList with n = " + n;
+
+    if (n <= 0) {
+        printLn "n <= 0, returning empty array";
+        return {};
+    }
+    if (n == 1) {
+        printLn "n == 1, returning {0}";
+        return {0};
+    }
+    if (n == 2) {
+        printLn "n == 2, returning {0, 1}";
+        return {0, 1};
+    }
+
+    printLn "Creating initial array {0, 1}";
+    let items = {0, 1};
+    printLn "Array created, length = " + items.length();
+
+    printLn "Starting for loop from i = 2 to " + n;
+    for (let i = 2; i < n; i = i + 1) {
+        printLn "Loop iteration: i = " + i;
+        printLn "Array length before: " + items.length();
+
+        let prev1 = items[i - 1];
+        printLn "prev1 = items[" + (i - 1) + "] = " + prev1;
+
+        let prev2 = items[i - 2];
+        printLn "prev2 = items[" + (i - 2) + "] = " + prev2;
+
+        let next = prev1 + prev2;
+        printLn "next = " + prev1 + " + " + prev2 + " = " + next;
+
+        items.push(next);
+        printLn "Array length after push: " + items.length();
+    }
+
+    printLn "Returning array with length: " + items.length();
+    return items;
+}
+
+printLn "Calling fibonacciList(" + n + ")";
+let result = fibonacciList(n);
+printLn "Result received, length: " + result.length();
+printLn "Final result: {}", result;

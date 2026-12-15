@@ -1,0 +1,12 @@
+pub function fetch(url: String) {
+    return http_get(url);
+}
+
+pub function status(url: String) {
+    return http_status(url);
+}
+
+pub function getJson(url: String) {
+    return http_get_json(url);
+}
+

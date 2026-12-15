@@ -1,0 +1,51 @@
+// Comprehensive test combining new operators with existing features
+printLn "Comprehensive operator test:";
+
+// Test with arrays
+let numbers = {1, 2, 3, 4, 5};
+printLn "Original array: " + numbers.length() + " elements";
+
+// Use increment with array indexing
+let index = 0;
+let first = numbers[++index];
+printLn "First element (index " + index + "): " + first;
+
+// Use exponentiation with array operations
+let power = 2;
+let second_element = 2; // Use literal instead of array indexing
+let squared = second_element ** power;
+printLn "Second element squared: " + squared;
+
+// Use decrement in loop
+let i = numbers.length() - 1;
+while (i >= 0) {
+    printLn "Element " + i + ": " + numbers[i];
+    i = i - 1;
+}
+
+// Test with strings
+let text = "Hello";
+let repeated = text + " " + (2 ** 3) + " times";
+printLn repeated;
+
+// Test with functions
+function powerOf(base: Integer, exp: Integer) {
+    return base ** exp;
+}
+
+function incrementAndPower(base: Integer, exp: Integer) {
+    return ++base ** exp;
+}
+
+let result1 = powerOf(3, 4);
+let result2 = incrementAndPower(2, 3);
+printLn "3^4 = " + result1;
+printLn "(++2)^3 = " + result2;
+
+// Test complex expressions
+let x = 2;
+let y = 3;
+let complex = (x ** y) + (x ** y);
+printLn "Complex expression result: " + complex;
+
+printLn "All comprehensive operator tests completed!";

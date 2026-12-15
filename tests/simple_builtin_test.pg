@@ -1,0 +1,22 @@
+// Simple Built-in Test
+print "Testing basic built-ins...";
+
+// Test arrays
+let arr = {1, 2, 3};
+print "Array: {}", arr;
+print "Length: {}", arr.length();
+
+// Test strings
+let text = "hello world";
+print "Text: {}", text;
+print "Upper: {}", text.toUpper();
+
+// Test dates
+let now = Date();
+print "Now: {}", now;
+
+// Test objects
+let obj = Object();
+print "Object: {}", obj;
+
+print "Basic test completed!";

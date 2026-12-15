@@ -1,0 +1,7 @@
+// JSON_parse on invalid JSON is a runtime error (there is no try/catch), so this must exit non-zero.
+printLn "\n=== Test 10: Error handling ===";
+let invalid_json = `{"name": "John", "age":}`;
+printLn "Attempting to parse invalid JSON...";
+let error_result = JSON_parse(invalid_json);
+printLn "Result: {}", error_result;
+

@@ -1,15 +1,46 @@
+// Define type annotation enum
+#[derive(Debug, Clone, PartialEq)]
+pub enum TypeAnnotation {
+    Integer,
+    Float,
+    String,
+    Boolean,
+    Array(Box<TypeAnnotation>),
+    Object,
+    Date,
+    Nil,
+    /// Generic type variable (e.g. `T` in `function id<T>(x: T) { ... }`).
+    TypeVar(String),
+    Union(Vec<TypeAnnotation>), // Union types: Type1 | Type2
+}
+
+// Function parameter with optional type annotation
+#[derive(Debug, Clone)]
+pub struct FunctionParameter {
+    pub name: String,
+    pub type_annotation: Option<TypeAnnotation>,
+    pub optional: bool, // For optional parameters with ?
+}
+
 // Define the Expr enum, representing all possible expression types in the AST
 #[derive(Debug, Clone)]
 pub enum Expr {
-    Number(f64),             // Numeric literal expression
-    String(String),          // String literal expression
-    Boolean(bool),           // Boolean literal expression
-    Identifier(String),      // Identifier expression (variable name)
+    Number(f64),    // Numeric literal expression
+    String(String), // String literal expression
+    Boolean(bool),  // Boolean literal expression
+    /// Variable reference. `line`/`column` locate it in the source (0 for synthesized nodes).
+    Identifier {
+        name: String,
+        line: usize,
+        column: usize,
+    },
     FixedArray(Vec<Expr>),   // For [a, b, c]
     DynamicArray(Vec<Expr>), // For {a, b, c}
     Index {
         array: Box<Expr>, // The array being indexed
         index: Box<Expr>, // The index expression
+        line: usize,      // Line number of the index operation
+        column: usize,    // Column number of the index operation
     }, // Array indexing: arr[0]
     Nil,                     // Nil literal expression
     Binary {
@@ -22,23 +53,70 @@ pub enum Expr {
     Unary {
         operator: UnaryOp,  // Operator of the unary expression
         operand: Box<Expr>, // Operand of the unary expression
+        line: usize,        // Line number of the operator
+        column: usize,      // Column number of the operator
+    },
+    Postfix {
+        operand: Box<Expr>,  // Operand of the postfix expression
+        operator: PostfixOp, // Operator of the postfix expression
+        line: usize,         // Line number of the operator
+        column: usize,       // Column number of the operator
     },
     Assignment {
         name: String,     // Name of the variable being assigned
         value: Box<Expr>, // Value being assigned to the variable
+        line: usize,      // Line number of the assignment
+        column: usize,    // Column number of the assignment
     },
     MethodCall {
         object: Box<Expr>,
         method: String,
-        argument: Box<Expr>,
+        arguments: Vec<Expr>,
+        line: usize,   // Line number of the method call
+        column: usize, // Column number of the method call
     },
     Transform {
         from: String,
         to: String,
     },
+    ReplaceChar {
+        target: Box<Expr>,      // Can be index (integer) or string to replace
+        replacement: Box<Expr>, // Can be char or string to replace with
+    },
+    Replace {
+        target: Box<Expr>,      // String to replace
+        replacement: Box<Expr>, // String to replace with
+    },
+    ReplaceAll {
+        target: Box<Expr>,      // String to replace
+        replacement: Box<Expr>, // String to replace with
+    },
     FunctionCall {
         name: String,         // Function name
         arguments: Vec<Expr>, // Arguments passed to the function
+        line: usize,          // Line of call site
+        column: usize,        // Column of call site
+    },
+    Ternary {
+        condition: Box<Expr>,
+        then_branch: Box<Expr>,
+        else_branch: Box<Expr>,
+    },
+    New {
+        class_name: String,
+        arguments: Vec<Expr>,
+        line: usize,
+        column: usize,
+    },
+    This {
+        line: usize,
+        column: usize,
+    },
+    SuperMethodCall {
+        method: String,
+        arguments: Vec<Expr>,
+        line: usize,
+        column: usize,
     },
 }
 
@@ -49,6 +127,7 @@ pub enum BinaryOp {
     Subtract,     // Subtraction operator
     Multiply,     // Multiplication operator
     Divide,       // Division operator
+    Power,        // Exponentiation operator (**)
     Equal,        // Equality operator
     NotEqual,     // Not-equal operator
     Less,         // Less-than operator
@@ -60,7 +139,25 @@ pub enum BinaryOp {
 // Define the UnaryOp enum, representing all possible unary operators
 #[derive(Debug, Clone)]
 pub enum UnaryOp {
-    Minus, // Unary minus operator (negation)
+    Minus,     // Unary minus operator (negation)
+    Not,       // Logical not (!)
+    Increment, // Increment operator (++)
+    Decrement, // Decrement operator (--)
+}
+
+// Define the PostfixOp enum, representing all possible postfix operators
+#[derive(Debug, Clone)]
+pub enum PostfixOp {
+    Increment, // Postfix increment operator (++)
+    Decrement, // Postfix decrement operator (--)
+}
+
+/// Single symbol in a `get { ... } from file.pg` import (with source location).
+#[derive(Debug, Clone)]
+pub struct ImportName {
+    pub name: String,
+    pub line: usize,
+    pub column: usize,
 }
 
 // Define the Stmt enum, representing all possible statement types in the AST
@@ -81,17 +178,23 @@ pub enum Stmt {
         arguments: Vec<Expr>, // The arguments to be formatted
     }, // PrintErr statement
     Import {
-        names: Vec<String>, // Names to import (can be single or multiple)
-        module: String,     // Module file path
+        names: Vec<ImportName>, // Names to import (can be single or multiple)
+        module: String,         // Module file path (e.g. math.pg)
+        module_line: usize,     // Line of the start of the module path (first segment)
+        module_column: usize,   // Column of the start of the module path
     }, // Import statement: GET Alpha from math.pg;
     VarDeclaration {
-        name: String,              // Name of the variable being declared
-        initializer: Option<Expr>, // Optional initializer expression
+        pub_flag: bool,                          // Whether the variable is public
+        name: String,                            // Name of the variable being declared
+        type_annotation: Option<TypeAnnotation>, // Optional type annotation: let x: Type = ...
+        initializer: Option<Expr>,               // Optional initializer expression
     },
     FunctionDeclaration {
-        name: String,            // Name of the function
-        parameters: Vec<String>, // Parameter names
-        body: Box<Stmt>,         // Function body
+        pub_flag: bool,                     // Whether the function is public
+        name: String,                       // Name of the function
+        generics: Vec<String>,              // Generic type parameters (e.g. T, U)
+        parameters: Vec<FunctionParameter>, // Parameter names with type annotations
+        body: Box<Stmt>,                    // Function body
     },
     Block(Vec<Stmt>), // Block statement (a sequence of statements)
     If {
@@ -102,6 +205,18 @@ pub enum Stmt {
     While {
         condition: Expr, // Condition expression for the while loop
         body: Box<Stmt>, // Body of the while loop
+    },
+    For {
+        init: Option<Box<Stmt>>,   // Initialization statement (optional)
+        condition: Option<Expr>,   // Condition expression (optional)
+        update: Option<Box<Expr>>, // Update expression (optional)
+        body: Box<Stmt>,           // Body of the for loop
+    },
+    ClassDeclaration {
+        pub_flag: bool,
+        name: String,
+        superclass: Option<String>,
+        methods: Vec<Stmt>,
     },
 }
 

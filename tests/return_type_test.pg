@@ -1,0 +1,31 @@
+// Test return type inference
+
+function test(name: String) {
+    printLn "Hello, " + name + "!";
+}
+
+function addNumbers(a: Integer, b: Integer) {
+    return a + b;
+}
+
+function getArray() {
+    return {1, 2, 3};
+}
+
+function conditionalReturn(x: Integer) {
+    if (x > 0) {
+        return "positive";
+    } else {
+        return "negative";
+    }
+}
+
+// Test the functions
+test("World");
+let sum = addNumbers(5, 3);
+let arr = getArray();
+let result = conditionalReturn(10);
+
+printLn "Sum: " + sum;
+printLn "Array length: " + arr.length();
+printLn "Result: " + result;

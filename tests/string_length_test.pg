@@ -1,0 +1,20 @@
+// length() works on strings (counting characters, not bytes) as well as arrays,
+// and methods can be chained after indexing and other method calls.
+
+if ("hello".length() != 5) { __assert_fail(); }
+if ("".length() != 0) { __assert_fail(); }
+if ("héllo".length() != 5) { __assert_fail(); }
+
+let padded = "  Hi  ";
+if (padded.length() != 6) { __assert_fail(); }
+if (padded.trim().length() != 2) { __assert_fail(); }
+
+let words = {"alpha", "be"};
+if (words[0].length() != 5) { __assert_fail(); }
+if (words[1].toUpper() != "BE") { __assert_fail(); }
+
+let grid = {{1, 2}, {3, 4, 5}};
+if (grid[1].length() != 3) { __assert_fail(); }
+if (grid.reverse()[0][2] != 5) { __assert_fail(); }
+
+printLn "String length test completed!";

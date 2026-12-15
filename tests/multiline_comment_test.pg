@@ -1,0 +1,15 @@
+/** This is a multiline comment.
+    It spans multiple lines and the
+    parser should ignore everything inside it. **/
+
+let x = 5;
+
+/* Standard C-style block comment also works. */
+let y = 10;
+
+/** Inline /** style **/ let z = x + y;
+
+printLn "{}", z;
+
+let a = 1 /* comment between tokens */ + 2;
+printLn "{}", a;

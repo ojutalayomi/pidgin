@@ -9,13 +9,27 @@ echo "=== Pidgin Compiler Performance Profiling ==="
 echo "Building release version..."
 cargo build --release
 
+PIDGIN_BIN="target/release/pidgin"
+if [[ ! -x "$PIDGIN_BIN" ]]; then
+    echo "Error: expected binary at $PIDGIN_BIN"
+    exit 1
+fi
+
+# Suppress script print/readLine stdout/stderr so timings aren't dominated by the terminal.
+QUIET=(--quiet)
+
 # Test 1: Basic performance benchmark
 echo "Running basic performance benchmark..."
-time cargo run --release examples/performance_test.pg
+time "$PIDGIN_BIN" "${QUIET[@]}" tests/performance_test.pg
 
 # Test 2: Memory usage analysis
 echo "Analyzing memory usage..."
-/usr/bin/time -v cargo run --release examples/performance_test.pg 2>&1 | grep -E "(Maximum resident set size|User time|System time)" || true
+if [[ "$(uname -s)" == "Darwin" ]]; then
+    # macOS `time` uses `-l` for resource usage
+    /usr/bin/time -l "$PIDGIN_BIN" "${QUIET[@]}" tests/performance_test.pg 2>&1 | grep -E "(maximum resident set size|user|sys)" || true
+else
+    /usr/bin/time -v "$PIDGIN_BIN" "${QUIET[@]}" tests/performance_test.pg 2>&1 | grep -E "(Maximum resident set size|User time|System time)" || true
+fi
 
 # Test 3: Large array operations
 echo "Testing large array operations..."
@@ -29,7 +43,7 @@ while (i < 1000) {
 print "Created array with {} elements", large_array.length();
 EOF
 
-time cargo run --release /tmp/large_array_test.pg
+time "$PIDGIN_BIN" "${QUIET[@]}" /tmp/large_array_test.pg
 
 # Test 4: String operations performance
 echo "Testing string operations performance..."
@@ -40,13 +54,13 @@ while (i < 100) {
     let upper = long_string.toUpper();
     let lower = long_string.toLower();
     let trimmed = long_string.trim();
-    let replaced = long_string.replaceChar`very -> extremely`;
+    let replaced = long_string.replaceChar("very", "extremely");
     i = i + 1;
 }
 print "String operations completed";
 EOF
 
-time cargo run --release /tmp/string_test.pg
+time "$PIDGIN_BIN" "${QUIET[@]}" /tmp/string_test.pg
 
 # Test 5: Object operations performance
 echo "Testing object operations performance..."
@@ -64,12 +78,12 @@ while (i < 100) {
 print "Object operations completed";
 EOF
 
-time cargo run --release /tmp/object_test.pg
+time "$PIDGIN_BIN" "${QUIET[@]}" /tmp/object_test.pg
 
 # Test 6: Function call performance
 echo "Testing function call performance..."
 cat > /tmp/function_test.pg << 'EOF'
-function fibonacci(n) {
+function fibonacci(n: Integer) {
     if (n <= 1) {
         return n;
     } else {
@@ -81,7 +95,7 @@ let result = fibonacci(20);
 print "Fibonacci(20) = {}", result;
 EOF
 
-time cargo run --release /tmp/function_test.pg
+time "$PIDGIN_BIN" "${QUIET[@]}" /tmp/function_test.pg
 
 # Test 7: Array method performance
 echo "Testing array method performance..."
@@ -98,7 +112,7 @@ while (i < 100) {
 print "Array method operations completed";
 EOF
 
-time cargo run --release /tmp/array_methods_test.pg
+time "$PIDGIN_BIN" "${QUIET[@]}" /tmp/array_methods_test.pg
 
 # Test 8: Date operations performance
 echo "Testing date operations performance..."
@@ -115,7 +129,7 @@ while (i < 100) {
 print "Date operations completed";
 EOF
 
-time cargo run --release /tmp/date_test.pg
+time "$PIDGIN_BIN" "${QUIET[@]}" /tmp/date_test.pg
 
 # Cleanup
 rm -f /tmp/large_array_test.pg /tmp/string_test.pg /tmp/object_test.pg /tmp/function_test.pg /tmp/array_methods_test.pg /tmp/date_test.pg

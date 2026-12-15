@@ -1,0 +1,35 @@
+// Simple Type System Working Demo
+
+// Basic type inference
+let age = 25;                    // Integer
+let price = 19.99;              // Float
+let name = "Alice";             // String
+let isActive = true;            // Boolean
+
+// Type promotion
+let mixed_calc = age + price;   // Integer + Float → Float
+printLn "Mixed calculation: {}", mixed_calc;
+
+// String operations
+let greeting = "Hello, " + name + "!";
+printLn greeting;
+
+// Arrays with homogeneous type checking
+let numbers = [1, 2, 3, 4, 5]; // Array<Integer>
+let first = numbers[0];         // Integer
+printLn "First number: {}", first;
+
+// Method calls with proper return types
+let text = "HELLO WORLD";
+let lower = text.toLower();     // String → String
+printLn "Lowercase: {}", lower;
+
+// Boolean operations
+let is_adult = age >= 18;       // Integer >= Integer → Boolean
+printLn name + " is adult: {}", is_adult;
+
+// Complex expression with type promotion
+let result = (age + 5) * 2.0;   // (Integer + Integer) * Float → Float
+printLn "Result: {}", result;
+
+printLn "All types working correctly!";

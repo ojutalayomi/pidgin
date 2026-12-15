@@ -12,3 +12,9 @@ pidgin-dist/pidgin.exe
 pidgin-macos-x86_64
 pidgin-macos-x86_64/pidgin
 pidgin-macos-x86_64.zip
+node_modules
+.vscode
+.cursor
+.cursor/
+vscode-extension/
+pidgin-language-support-*.vsix

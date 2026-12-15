@@ -2,18 +2,18 @@
 
 // Test Object creation
 let obj = Object();
-print "Created object: {}", obj;
+printLn "Created object: {}", obj;
 
 // Test printErr
 printErr("This is an error message");
 
 // Test arrays with built-in methods
 let arr = {1, 2, 3};
-print "Array: {}", arr;
-print "Array length: {}", arr.length();
+printLn "Array: {}", arr;
+printLn "Array length: {}", arr.length();
 
 // Test current date
 let now = Date();
-print "Current date: {}", now;
+printLn "Current date: {}", now;
 
-print "All tests completed!";
+printLn "All tests completed!";

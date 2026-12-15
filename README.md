@@ -42,7 +42,7 @@ sudo ./install.sh
 - **Conditionals**: `if`, `else`
 - **Loops**: `while`
 - **String concatenation**: `"Hello " + "World"`
-- **Comments**: `// This is a comment`
+- **Comments**: `// line comment`, `# line comment`, `/* block */`, `/** block **/`
 - **Print statements**: `print "Hello, World!";`
 - **Functions**: User-defined functions with parameters and return values
 
@@ -71,7 +71,7 @@ dynamic = dynamic.clear();         // Remove all elements
 ### String Methods
 ```pidgin
 let text = "Hello World";
-let replaced = text.replaceChar`World->Pidgin`;
+let replaced = text.replaceChar(World -> Pidgin);
 // Result: "Hello Pidgin"
 ```
 
@@ -136,7 +136,7 @@ comparison  → term ((">" | ">=" | "<" | "<=") term)*
 term        → factor (("-" | "+") factor)*
 factor      → unary (("/" | "*") unary)*
 unary       → "-" unary | primary
-primary     → NUMBER | STRING | "true" | "false" | "nil" | IDENTIFIER | 
+primary     → NUMBER | STRING | "true" | "false" | "nil" | IDENTIFIER |
               "(" expression ")" | arrayLiteral | objectLiteral | dateLiteral |
               functionCall | methodCall | arrayIndex
 arrayLiteral → "[" (expression ("," expression)*)? "]" | "{" (expression ("," expression)*)? "}"
@@ -219,7 +219,7 @@ print "Components: {}/{}/{}", year, month, day;
 ### String Manipulation
 ```pidgin
 let message = "Hello World";
-let updated = message.replaceChar`World -> Pidgin`;
+let updated = message.replaceChar(World -> Pidgin);
 print "Original: {}", message;
 print "Updated: {}", updated;
 ```
@@ -347,11 +347,15 @@ sudo ./install.sh
 
 ## Documentation
 
-- [Installation Guide](INSTALLATION.md) - How to install system-wide
-- [Distribution Guide](DISTRIBUTION.md) - How to create portable distributions
-- [Portable Usage Guide](PORTABLE_USAGE.md) - How to use portable distributions
-- [Array Documentation](docs/Array.md) - Complete array functionality guide
-- [Module Import Guide](docs/Module_Import.md) - Module system documentation
+- [Installation Guide](docs/INSTALLATION.md) - How to install system-wide
+- [Distribution Guide](docs/DISTRIBUTION.md) - How to create portable distributions
+- [Portable Usage Guide](docs/PORTABLE_USAGE.md) - How to use portable distributions
+- [Language reference](docs/PIDGIN_LANGUAGE_REFERENCE.md) - Syntax and builtins overview
+- [VS Code extension](docs/VSCODE_SETUP.md) - Editor setup for `.pg` files
+- [Array documentation](docs/Array.md) - Array types and operations
+- [Module import guide](docs/Module_Import.md) - Import system
+
+Additional maintainer-oriented notes live under [`docs/`](docs/) (release setup, type-system notes, changelogs of internal work).
 
 ## Performance Features
 

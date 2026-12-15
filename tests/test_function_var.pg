@@ -1,0 +1,6 @@
+function hello(name: String) {
+    return "Hello, " + name + "!";
+}
+
+let name = "Ayomide";
+print(hello(name));

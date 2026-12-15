@@ -1,0 +1,26 @@
+class Animal {
+    function init(name: String) {
+        return this.set("name", name);
+    }
+
+    function speak() {
+        return "I am " + this.get("name");
+    }
+}
+
+class Dog extends Animal {
+    function init(name: String) {
+        let t = super.init(name);
+        return t.set("kind", "dog");
+    }
+
+    function speak() {
+        return super.speak() + " (woof)";
+    }
+}
+
+let d = new Dog("Rex");
+let s = d.speak();
+if (s != "I am Rex (woof)") { __assert_fail(); }
+printLn s;
+printLn "Class inheritance test completed!";

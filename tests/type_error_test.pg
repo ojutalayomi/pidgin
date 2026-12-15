@@ -1,0 +1,20 @@
+// Test file for enhanced type error reporting
+let number = 42;
+let text = "Hello";
+let arrayL = [1, 2, 3];
+
+// This should cause a type error: function expects different number of arguments
+let result = readLine("Enter name:", "extra arg");
+
+// This should cause a type error: incompatible types in assignment
+let invalid = number + text;
+
+// This should work fine
+let person = Object("name", "Alice", "age", 30);
+printLn("Person: " + person);
+
+// Test method call on wrong type
+let invalid_method = number.toUpper();
+
+// Test array indexing with wrong type
+let invalid_index = arrayL["hello"];

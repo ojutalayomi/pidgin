@@ -1,0 +1,28 @@
+// Test new string methods: replaceChar, replace, replaceAll
+
+let text = "Hello World";
+
+// Test replaceChar with index
+let result1 = text.replaceChar(1, "i");
+printLn "replaceChar(1, 'i'): '{}'", result1;
+
+// Test replaceChar with string replacement
+let result2 = text.replaceChar("World", "Pidgin");
+printLn "replaceChar('World', 'Pidgin'): '{}'", result2;
+
+// Test replace (first occurrence only)
+let text2 = "Hello Hello World";
+let result4 = text2.replace("Hello", "Hi");
+printLn "replace('Hello', 'Hi'): '{}'", result4;
+
+// Test replaceAll (all occurrences)
+let result5 = text2.replaceAll("Hello", "Hi");
+printLn "replaceAll('Hello', 'Hi'): '{}'", result5;
+
+// Test readLine without arguments
+let input = readLine();
+printLn "readLine result: '{}'", input;
+
+// Test readLine with prompt
+let name = readLine("Enter your name: ");
+printLn "Hello, {}!", name;
