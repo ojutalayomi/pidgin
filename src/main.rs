@@ -65,14 +65,14 @@ fn parse_and_run_cli(args: &[String]) -> Option<Result<(), String>> {
                 print_help();
                 return None;
             }
-            "--version" | "--v" => {
+            "--version" | "--v" | "-v" => {
                 display_version();
                 return None;
             }
             flag if flag.starts_with('-') => {
                 eprintln!("Unknown flag: {flag}");
                 eprintln!(
-                    "Available flags: --quiet/-q, --tokens, --ast, --types, --help, --version"
+                    "Available flags: --quiet/-q, --tokens, --ast, --types, --help, --version/-v"
                 );
                 eprintln!(
                     "Usage: pidgin <file.pg> [--quiet] [--tokens|--ast|--types|--help|--version]"
@@ -362,10 +362,8 @@ fn display_version() {
         "unknown"
     };
 
-    // Get build date using compilation time
-    let build_date = chrono::Utc::now()
-        .format("%Y-%m-%d %H:%M:%S UTC")
-        .to_string();
+    // Stamped at compile time by build.rs
+    let build_date = env!("PIDGIN_BUILD_DATE");
 
     println!("Platform: {platform}-{arch}");
     println!("Build Date: {build_date}");

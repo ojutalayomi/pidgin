@@ -58,7 +58,7 @@ if [[ ! $NEW_VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
 fi
 
 # Check if version already exists
-if git tag | grep -q "v$NEW_VERSION"; then
+if git rev-parse -q --verify "refs/tags/v$NEW_VERSION" > /dev/null; then
     echo -e "${RED}Error: Version v$NEW_VERSION already exists${NC}"
     exit 1
 fi
@@ -80,9 +80,9 @@ cargo test
 echo "Testing distribution..."
 ./distribute.sh
 
-# Commit version change
+# Commit version change (Cargo.lock records the crate's own version too)
 echo "Committing version change..."
-git add Cargo.toml
+git add Cargo.toml Cargo.lock
 git commit -m "Bump version to $NEW_VERSION"
 
 # Create tag
