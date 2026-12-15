@@ -1,4 +1,5 @@
 use crate::ast::{BinaryOp, Expr, FunctionParameter, Program, Stmt, UnaryOp}; // Import AST types
+use crate::builtins::env as env_builtins; // Environment variable functions
 use crate::builtins::file_io; // Import file I/O functions
 use crate::builtins::http; // Import HTTP functions
 use crate::builtins::json; // Import JSON functions
@@ -250,12 +251,13 @@ impl Interpreter {
         interp
     }
 
-    /// Register built-in native functions (file I/O, JSON, regex, HTTP, test hooks).
+    /// Register built-in native functions (file I/O, JSON, regex, HTTP, env, test hooks).
     fn register_natives(&mut self) {
         file_io::register(&mut self.globals);
         json::register(&mut self.globals);
         regex::register(&mut self.globals);
         http::register(&mut self.globals);
+        env_builtins::register(&mut self.globals);
         // Test hook used by tests/*.pg: aborts the program so the test exits non-zero.
         self.globals.insert(
             "__assert_fail".to_string(),
@@ -397,6 +399,32 @@ impl Interpreter {
     }
 
     // Interpret a program (execute all statements)
+    /// Point error messages at new source text (the REPL calls this for each entry).
+    pub(crate) fn set_source(&mut self, source: String, file_path: String) {
+        self.source = source;
+        self.file_path = file_path;
+    }
+
+    /// Evaluate a single expression and return its value (REPL expression echo).
+    pub(crate) fn eval_expression(&mut self, expr: &Expr) -> Result<Value, String> {
+        self.evaluate_expr(expr)
+    }
+
+    /// Variables, functions and classes defined by the program (excluding builtins and
+    /// internal `__` names), sorted by name.
+    pub(crate) fn user_globals(&self) -> Vec<(String, Value)> {
+        let mut globals: Vec<(String, Value)> = self
+            .globals
+            .iter()
+            .filter(|(name, value)| {
+                !name.starts_with("__") && !matches!(value, Value::NativeFunction(_))
+            })
+            .map(|(name, value)| (name.clone(), value.clone()))
+            .collect();
+        globals.sort_by(|a, b| a.0.cmp(&b.0));
+        globals
+    }
+
     pub fn interpret(&mut self, program: Program, tokens: Vec<TokenInfo>) -> Result<(), String> {
         self.tokens = Some(tokens);
         self.current = 0; // Reset to the beginning of the token stream

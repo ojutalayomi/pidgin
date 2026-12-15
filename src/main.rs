@@ -12,11 +12,11 @@ mod parser; // Handles parsing tokens into AST
 mod interpreter; // Handles interpreting/executing the AST
                  // Import the update module
 mod builtins;
+mod repl; // Interactive REPL
 mod update; // Handles compiler updates // Handles built-in functions
 use crate::interpreter::Interpreter;
 use std::env; // Import for reading command-line arguments
 use std::fs; // Import for file system operations
-use std::io::{self, Write}; // Import for input/output
 use std::path::Path;
 
 // The main entry point of the program
@@ -47,7 +47,7 @@ fn restore_default_sigpipe() {
 /// Parse argv and dispatch. Returns `None` after handling help/version/update/REPL without error.
 fn parse_and_run_cli(args: &[String]) -> Option<Result<(), String>> {
     if args.len() <= 1 {
-        run_prompt();
+        repl::run();
         return None;
     }
 
@@ -74,7 +74,7 @@ fn parse_and_run_cli(args: &[String]) -> Option<Result<(), String>> {
             "--types" => {
                 dump = Some(Dump::Types);
             }
-            "--help" | "--h" => {
+            "--help" | "--h" | "-h" => {
                 print_help();
                 return None;
             }
@@ -85,7 +85,7 @@ fn parse_and_run_cli(args: &[String]) -> Option<Result<(), String>> {
             flag if flag.starts_with('-') => {
                 eprintln!("Unknown flag: {flag}");
                 eprintln!(
-                    "Available flags: --quiet/-q, --tokens, --ast, --types, --help, --version/-v"
+                    "Available flags: --quiet/-q, --tokens, --ast, --types, --help/-h, --version/-v"
                 );
                 eprintln!(
                     "Usage: pidgin <file.pg> [--quiet] [--tokens|--ast|--types|--help|--version]"
@@ -102,7 +102,32 @@ fn parse_and_run_cli(args: &[String]) -> Option<Result<(), String>> {
                 "--tokens, --ast, and --types require a .pg file path".to_string()
             ));
         }
-        run_prompt();
+        repl::run();
+        return None;
+    }
+
+    // Version management subcommands
+    let command = positional[0].as_str();
+    if matches!(command, "update" | "versions" | "install") {
+        if dump.is_some() {
+            return Some(Err(format!(
+                "\"{command}\" cannot be combined with --tokens/--ast/--types."
+            )));
+        }
+        let result = match (command, &positional[1..]) {
+            ("update", []) => update::compiler::update_compiler(),
+            ("versions", []) => update::compiler::list_versions(),
+            ("install", [version]) => update::compiler::install_version(version),
+            ("install", []) => Err(
+                "Usage: pidgin install <version>   (run `pidgin versions` to list them)"
+                    .to_string(),
+            ),
+            _ => Err(format!("Too many arguments for \"{command}\"")),
+        };
+        if let Err(e) = result {
+            eprintln!("Error: {e}");
+            std::process::exit(1);
+        }
         return None;
     }
 
@@ -113,18 +138,6 @@ fn parse_and_run_cli(args: &[String]) -> Option<Result<(), String>> {
     }
 
     let path_raw = &positional[0];
-    if path_raw == "update" {
-        if dump.is_some() {
-            return Some(Err(
-                "\"update\" cannot be combined with dump flags.".to_string()
-            ));
-        }
-        if let Err(e) = update::compiler::update_compiler() {
-            eprintln!("Error: {e}");
-            std::process::exit(1);
-        }
-        return None;
-    }
 
     let path = if path_raw == "run" {
         "./main.pg".to_string()
@@ -152,6 +165,8 @@ fn parse_and_run_cli(args: &[String]) -> Option<Result<(), String>> {
 
 // Run a Pidgin source file
 fn run_file(path: &str, quiet: bool) -> Result<(), String> {
+    // .env next to the script, then in the working directory (existing variables win)
+    builtins::env::load_dotenv_files(Some(Path::new(path)))?;
     let source = fs::read_to_string(path).map_err(|e| format!("Failed to read file: {e}"))?; // Read file contents
     run_with_file_path(&source, path, quiet) // Run the source code with file path
 }
@@ -164,8 +179,8 @@ fn run_with_file_path(source: &str, file_path: &str, quiet: bool) -> Result<(), 
         parser::Parser::new_with_source(tokens.clone(), source.to_string(), file_path.to_string()); // Create a parser with source code and file path
     let program = parser.parse()?; // Parse tokens into AST
 
-    // Type check the program (optional - can be disabled)
-    if std::env::var("PIDGIN_TYPE_CHECK").is_ok() {
+    // Type check the program (PIDGIN_TYPE_CHECK=1, from the environment or a .env file)
+    if builtins::env::type_check_enabled() {
         println!("Type checking...");
         let mut type_env = builtins::type_system::TypeEnv::new();
         if let Err(type_error) = builtins::type_system::check_program_with_main(
@@ -186,115 +201,37 @@ fn run_with_file_path(source: &str, file_path: &str, quiet: bool) -> Result<(), 
     interpreter.interpret(program, tokens) // Interpret the AST
 }
 
-// Start a REPL (Read-Eval-Print Loop) prompt
-fn run_prompt() {
-    println!("Welcome to Pidgin REPL! Type 'exit' or 'quit' to exit, 'help' for help.");
-    let mut interpreter = Interpreter::new_with_source(None, String::new(), "repl".to_string()); // Create a new interpreter with source context
-    let stdin = io::stdin(); // Get standard input
-    let mut stdout = io::stdout(); // Get standard output
-    loop {
-        print!("pidgin> "); // Print prompt
-        stdout.flush().unwrap(); // Flush output buffer
-        let mut buffer = String::new(); // Buffer for user input
-        match stdin.read_line(&mut buffer) {
-            Ok(0) => {
-                println!("\nExiting...");
-                break; // Exit on EOF
-            }
-            Ok(_) => {
-                let input = buffer.trim();
-                if input.is_empty() {
-                    continue; // Skip empty lines
-                }
-
-                match input {
-                    ":version" | ":v" => {
-                        display_version();
-                        continue;
-                    }
-                    "exit" | "quit" => {
-                        println!("Goodbye!");
-                        break;
-                    }
-                    "help" => {
-                        print_help();
-                        continue;
-                    }
-                    "clear" => {
-                        // Clear screen (works on most terminals)
-                        print!("\x1B[2J\x1B[1;1H");
-                        stdout.flush().unwrap();
-                        continue;
-                    }
-                    _ => {
-                        if let Err(e) = run_with_interpreter(&buffer, &mut interpreter) {
-                            eprintln!("Error: {e}");
-                        }
-                    }
-                }
-            }
-            Err(e) => {
-                eprintln!("Error reading input: {e}");
-                break;
-            }
-        }
-    }
-}
-
-// Print help information for the REPL
+// Print command-line help
 fn print_help() {
-    println!("Pidgin Compiler Usage:");
-    println!("  pidgin <file.pg>              - Run a Pidgin program");
-    println!("  pidgin [--quiet|-q] <file.pg> - Run without program print/readLine prompt output");
-    println!("  pidgin <file.pg> --tokens     - Show tokens for a file");
-    println!("  pidgin <file.pg> --ast        - Show AST for a file");
-    println!("  pidgin <file.pg> --help       - Show this help message");
-    println!("  pidgin <file.pg> --version    - Show version information");
-    println!("  pidgin update                 - Update to latest version");
-    println!("  pidgin                         - Start interactive REPL");
+    println!("Pidgin Compiler v{}", env!("CARGO_PKG_VERSION"));
     println!();
-    println!("Pidgin REPL Commands:");
-    println!("  exit, quit    - Exit the REPL");
-    println!("  help          - Show this help message");
-    println!("  clear         - Clear the screen");
+    println!("Usage:");
+    println!("  pidgin <file.pg>              Run a Pidgin program");
+    println!("  pidgin run                    Run ./main.pg");
+    println!(
+        "  pidgin                        Start the interactive REPL (:help inside for commands)"
+    );
     println!();
-    println!("Pidgin Language Syntax:");
-    println!("  let x = 10;           - Variable declaration");
-    println!("  print x;              - Print a value");
-    println!("  x = 20;               - Variable assignment");
-    println!("  if (x > 5) {{ ... }}    - Conditional statement");
-    println!("  while (x < 10) {{ ... }} - Loop statement");
-    println!("  // comment            - Single-line comment");
+    println!("Options:");
+    println!("  -q, --quiet                   Suppress print output and readLine prompts");
+    println!("  --tokens | --ast | --types    Show tokens, AST, or inferred types for a file");
+    println!("  -h, --help                    Show this help");
+    println!("  -v, --version                 Show version information");
     println!();
-    println!("Examples:");
-    println!("  let greeting = \"Hello, World!\";");
-    println!("  print greeting;");
-    println!("  let sum = 10 + 20;");
-    println!("  print sum;");
-}
-
-// Run source code with a given interpreter (used for REPL and files)
-fn run_with_interpreter(source: &str, interpreter: &mut Interpreter) -> Result<(), String> {
-    let mut lexer = lexer::Lexer::new(source); // Create a lexer
-    let tokens = lexer.tokenize()?; // Tokenize the source code
-    let mut parser = parser::Parser::new_with_source(
-        tokens.clone(),
-        source.to_string(),
-        "main.pg".to_string(), // Default file path for REPL
-    ); // Create a parser with source code
-    let program = parser.parse()?; // Parse tokens into AST
-
-    // Type check the program (optional - can be disabled)
-    if std::env::var("PIDGIN_TYPE_CHECK").is_ok() {
-        let mut type_env = builtins::type_system::TypeEnv::new();
-        if let Err(type_error) = builtins::type_system::check_program(&program, &mut type_env) {
-            eprintln!("Type Error: {}", type_error);
-            // For now, continue with interpretation even if type checking fails
-            // In the future, you might want to return the error instead
-        }
-    }
-
-    interpreter.interpret(program, tokens) // Interpret the AST
+    println!("Versions:");
+    println!("  pidgin update                 Update to the latest version");
+    println!("  pidgin versions               List all released versions");
+    println!(
+        "  pidgin install <version>      Install a specific version (e.g. pidgin install 0.2.1)"
+    );
+    println!();
+    println!("Environment:");
+    println!("  .env files next to the script and in the current directory are loaded");
+    println!("  automatically (variables already set take priority). Programs can use");
+    println!("  getEnv(name[, default]), setEnv(name, value) and envVars().");
+    println!("  PIDGIN_TYPE_CHECK=1           Type-check programs before running them");
+    println!("  PIDGIN_NO_DOTENV=1            Do not load .env files");
+    println!("  PIDGIN_IMPORT_ROOT=<dir>      Directory used to resolve imports");
 }
 
 // Display tokens for a given file

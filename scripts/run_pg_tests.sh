@@ -44,10 +44,13 @@ if [[ ! -d "$TEST_DIR" ]]; then
   exit 2
 fi
 
+# Tests must not pick up a developer's .env (e.g. one that enables type checking).
+export PIDGIN_NO_DOTENV=1
+
 if [[ "${RUN_PG_TESTS_TYPECHECK:-}" == "1" ]]; then
   export PIDGIN_TYPE_CHECK=1
 else
-  unset PIDGIN_TYPE_CHECK 2>/dev/null || true
+  unset PIDGIN_TYPE_CHECK PIDGIN_TYPE_CHECKER 2>/dev/null || true
 fi
 
 expects_fail() {

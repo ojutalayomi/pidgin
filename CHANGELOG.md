@@ -2,6 +2,19 @@
 
 All notable changes to the Pidgin Compiler project will be documented in this file.
 
+## [0.2.3] - 2026-12-15
+
+### Added
+- **Version management**: `pidgin versions` lists every release; `pidgin install <version>` installs any of them (newer or older)
+- **Environment variables**: `getEnv(name[, default])`, `setEnv(name, value)` and `envVars()` builtins
+- **`.env` files**: loaded automatically from the script's directory and the current directory (existing variables win; `PIDGIN_NO_DOTENV=1` disables)
+- **REPL**: line editing and persistent history (`~/.pidgin_history`), multi-line input, automatic display of expression values, optional trailing `;`, and `:vars`, `:type`, `:load`, `:reset`, `:clear`, `:version`, `:quit` commands
+- **VS Code extension**: completions, hover docs, highlighting and type hints for the env builtins; a `getenv` snippet
+
+### Changed
+- `PIDGIN_TYPE_CHECK` can be set in `.env`, accepts the alias `PIDGIN_TYPE_CHECKER`, and is only enabled by a truthy value (`1`, `true`, `yes`, `on`)
+- The REPL no longer type-checks each entry in isolation (which reported spurious errors for earlier variables)
+
 ## [0.1.15] - 2025-01-19
 
 ### Added

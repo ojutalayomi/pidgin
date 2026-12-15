@@ -67,6 +67,9 @@ fn examples_run_successfully() {
             let output = Command::new(PIDGIN)
                 .arg(example)
                 .current_dir(repo_root())
+                .env("PIDGIN_NO_DOTENV", "1") // ignore any developer .env
+                .env_remove("PIDGIN_TYPE_CHECK")
+                .env_remove("PIDGIN_TYPE_CHECKER")
                 .stdin(Stdio::null()) // examples that read input get EOF
                 .output()
                 .expect("failed to run pidgin");

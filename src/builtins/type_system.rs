@@ -45,6 +45,9 @@ const RESERVED_KEYWORDS: &[&str] = &[
     "http_get",
     "http_status",
     "http_get_json",
+    "getEnv",
+    "setEnv",
+    "envVars",
 ];
 
 #[derive(Debug, Clone, PartialEq)]
@@ -503,6 +506,23 @@ impl TypeEnv {
         self.builtins.insert(
             "http_get_json".to_string(),
             Type::Function(vec![Type::String], Box::new(Type::Any)),
+        );
+
+        // Environment variables
+        self.builtins.insert(
+            "getEnv".to_string(),
+            Type::Function(
+                vec![Type::String, make_optional_param_type(Type::Any)],
+                Box::new(Type::Any), // String, nil, or the given default
+            ),
+        );
+        self.builtins.insert(
+            "setEnv".to_string(),
+            Type::Function(vec![Type::String, Type::Any], Box::new(Type::Nil)),
+        );
+        self.builtins.insert(
+            "envVars".to_string(),
+            Type::Function(vec![], Box::new(Type::Object)),
         );
 
         // Test / assertion hook used by `tests/*.pg` (no-op at type level).

@@ -101,6 +101,27 @@ let keys = obj.keys();                     // Get object keys
   - `Object()` - Create empty object
   - `Object("key1", value1, "key2", value2, ...)` - Create object with comma-separated key-value pairs
   - `Object("key1" => value1, "key2" => value2, ...)` - Create object with => syntax
+- **`getEnv(name[, default])`**: Read an environment variable (`nil`, or `default`, if unset)
+- **`setEnv(name, value)`**: Set an environment variable
+- **`envVars()`**: All environment variables as an object
+
+### Environment Variables and `.env`
+When you run a program, Pidgin loads `KEY=VALUE` pairs from a `.env` file next to the
+script and from one in the current directory. Variables that are already set win, so the
+real environment overrides `.env`.
+
+```bash
+# .env
+API_URL=https://example.com
+PIDGIN_TYPE_CHECK=1   # compiler settings can live here too
+```
+
+```pidgin
+let url = getEnv("API_URL");
+let port = getEnv("PORT", "3000");
+```
+
+Set `PIDGIN_NO_DOTENV=1` to skip loading `.env` files.
 
 ### Module System
 ```pidgin
@@ -167,6 +188,29 @@ cargo run
 
 # Using installed compiler (after installation)
 pidgin
+```
+
+```text
+pidgin> let x = 10
+pidgin> x * 2
+20
+pidgin> function square(n: Integer) {
+   ...>   return n * n;
+   ...> }
+pidgin> square(x)
+100
+```
+
+- Arrow keys, Ctrl-R search, and history saved in `~/.pidgin_history`
+- Unclosed `(`, `[` or `{` continues on the next line (a blank line submits it anyway)
+- The final `;` is optional, and an expression's value is printed
+- Commands: `:help`, `:vars`, `:type <expr>`, `:load <file.pg>`, `:reset`, `:clear`, `:version`, `:quit`
+
+### Versions:
+```bash
+pidgin update              # Update to the latest version
+pidgin versions            # List every released version
+pidgin install 0.2.1       # Install a specific version (newer or older)
 ```
 
 ### Debug modes:

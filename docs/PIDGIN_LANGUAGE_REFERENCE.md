@@ -241,6 +241,21 @@ let content = readFile("input.txt");
 writeFile("output.txt", "Hello World");
 ```
 
+### Environment Variables
+```pidgin
+let home = getEnv("HOME");             // String, or nil if unset
+let port = getEnv("PORT", "3000");     // with a default
+setEnv("MODE", "production");          // values are converted to text
+let all = envVars();                   // Object: name -> value
+if (all.has("CI")) { printLn "Running in CI"; }
+```
+
+When a program runs, `.env` files are loaded automatically: first the one next to the
+script, then the one in the current directory. Variables that are already set are never
+overridden. Supported syntax: `KEY=value`, `export KEY=value`, `# comments`, and quoted
+values (`"..."` supports `\n`, `\t`, `\"` escapes; `'...'` is literal). Set
+`PIDGIN_NO_DOTENV=1` to disable loading.
+
 ### JSON Operations
 ```pidgin
 let jsonStr = '{"name": "John", "age": 30}';
@@ -323,6 +338,9 @@ Use the `--types` flag to check types:
 ```bash
 pidgin your_file.pg --types
 ```
+
+To type-check every program before it runs, set `PIDGIN_TYPE_CHECK=1` (or
+`PIDGIN_TYPE_CHECKER=1`) in the environment or in a `.env` file. `0`/`false` turn it off.
 
 ## Comments
 
