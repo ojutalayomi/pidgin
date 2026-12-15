@@ -98,6 +98,11 @@ jobs:
       - name: Test basic functionality
         run: cargo run --release examples/hello.pg
 
+      # The self-updater has platform-specific install code (Windows renames the running
+      # .exe); run its unit tests on every OS, not just Linux.
+      - name: Test updater
+        run: "cargo test --release --bin pidgin update::"
+
   performance:
     name: Performance Benchmark
     runs-on: ubuntu-latest

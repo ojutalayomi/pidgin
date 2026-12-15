@@ -110,6 +110,14 @@ impl Parser {
             self.consume(&Token::Semicolon, &format!("Expect ';' after '{word}'."))?;
             return Ok(stmt);
         }
+        if self.match_token(&Token::Try) {
+            return self.try_statement();
+        }
+        if self.match_token(&Token::Throw) {
+            let value = self.expression()?;
+            self.consume(&Token::Semicolon, "Expect ';' after throw value.")?;
+            return Ok(Stmt::Throw(value));
+        }
         if self.match_token(&Token::Return) {
             // Check for return statement
             return self.return_statement(); // Parse return statement
@@ -572,6 +580,26 @@ impl Parser {
         Ok(Stmt::While { condition, body }) // Return a While statement
     }
 
+    /// `try { ... } catch (name) { ... }`
+    fn try_statement(&mut self) -> Result<Stmt, String> {
+        self.consume(&Token::LeftBrace, "Expect '{' after 'try'.")?;
+        let body = Box::new(self.block_statement()?);
+        self.consume(&Token::Catch, "Expect 'catch' after try block.")?;
+        self.consume(&Token::LeftParen, "Expect '(' after 'catch'.")?;
+        let name_token = self.consume_identifier("Expect a variable name for the caught error.")?;
+        let Token::Identifier(error_name) = name_token.token else {
+            unreachable!("consume_identifier returns an identifier");
+        };
+        self.consume(&Token::RightParen, "Expect ')' after the error variable.")?;
+        self.consume(&Token::LeftBrace, "Expect '{' after catch (...).")?;
+        let handler = Box::new(self.block_statement()?);
+        Ok(Stmt::Try {
+            body,
+            error_name,
+            handler,
+        })
+    }
+
     /// Parse a loop body, where `break` and `continue` are allowed.
     fn loop_body(&mut self) -> Result<Stmt, String> {
         self.loop_depth += 1;
@@ -583,6 +611,32 @@ impl Parser {
     // Parse a for statement
     fn for_statement(&mut self) -> Result<Stmt, String> {
         self.consume(&Token::LeftParen, "Expect '(' after 'for'.")?; // Expect '('
+
+        // `for (x in items)` / `for (let x in items)`. `in` is only special here, so it
+        // stays usable as a variable name elsewhere.
+        let skip_let = usize::from(self.check(&Token::Let));
+        let is_for_in = matches!(
+            (self.peek_ahead(skip_let), self.peek_ahead(skip_let + 1)),
+            (Some(Token::Identifier(_)), Some(Token::Identifier(word))) if word == "in"
+        );
+        if is_for_in {
+            if skip_let == 1 {
+                self.advance(); // `let`
+            }
+            let name_token = self.advance();
+            let Token::Identifier(variable) = name_token.token else {
+                unreachable!("checked above");
+            };
+            self.advance(); // `in`
+            let iterable = self.expression()?;
+            self.consume(&Token::RightParen, "Expect ')' after for-in expression.")?;
+            let body = Box::new(self.loop_body()?);
+            return Ok(Stmt::ForIn {
+                variable,
+                iterable,
+                body,
+            });
+        }
 
         // Parse initialization (optional)
         let init = if self.check(&Token::Semicolon) {
@@ -1156,6 +1210,11 @@ impl Parser {
     }
 
     // Peek at the current token without advancing
+    /// The token `offset` positions after the current one, if any.
+    fn peek_ahead(&self, offset: usize) -> Option<&Token> {
+        self.tokens.get(self.current + offset).map(|t| &t.token)
+    }
+
     fn peek(&self) -> &TokenInfo {
         &self.tokens[self.current] // Return current token
     }

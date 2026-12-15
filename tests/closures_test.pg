@@ -1,0 +1,55 @@
+// Closures: inner functions keep their enclosing function's variables alive.
+
+function makeCounter() {
+    let count = 0;
+    function next() {
+        count += 1;
+        return count;
+    }
+    return next;
+}
+let a = makeCounter();
+let b = makeCounter();
+a();
+a();
+if (a() != 3) { __assert_fail(); }
+if (b() != 1) { __assert_fail(); }       // each call to makeCounter has its own count
+
+function adder(x: Integer) {
+    function add(y: Integer) { return x + y; }
+    return add;
+}
+let addFive = adder(5);
+if (addFive(10) != 15) { __assert_fail(); }
+
+function compose(x: Integer) {
+    function middle(y: Integer) {
+        function inner(z: Integer) { return x + y + z; }
+        return inner;
+    }
+    return middle;
+}
+let m = compose(1);
+let inner = m(2);
+if (inner(3) != 6) { __assert_fail(); }
+
+// A closure sees later changes to the captured variable
+function make() {
+    let v = 1;
+    function read() { return v; }
+    v = 2;
+    return read;
+}
+let read = make();
+if (read() != 2) { __assert_fail(); }
+
+// Functions see the scope they were declared in, not their caller's locals
+let secret = "global";
+function reveal() { return secret; }
+function caller() {
+    let secret = "caller's local";
+    return reveal();
+}
+if (caller() != "global") { __assert_fail(); }
+
+printLn "Closures test completed!";

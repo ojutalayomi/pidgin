@@ -223,8 +223,23 @@ pub enum Stmt {
         body: Box<Stmt>,                    // Function body
     },
     Block(Vec<Stmt>), // Block statement (a sequence of statements)
-    Break,            // `break;` — leave the innermost loop
-    Continue,         // `continue;` — next iteration of the innermost loop
+    /// `for (item in iterable) body`: arrays (elements), strings (characters), objects (keys)
+    ForIn {
+        variable: String,
+        iterable: Expr,
+        body: Box<Stmt>,
+    },
+    /// `try { body } catch (error) { handler }`: runs `handler` if `body` raises an error,
+    /// with the error message in `error`.
+    Try {
+        body: Box<Stmt>,
+        error_name: String,
+        handler: Box<Stmt>,
+    },
+    /// `throw value;` raises an error whose message is the value's text.
+    Throw(Expr),
+    Break,    // `break;` — leave the innermost loop
+    Continue, // `continue;` — next iteration of the innermost loop
     If {
         condition: Expr,                // Condition expression for the if statement
         then_branch: Box<Stmt>,         // Statement to execute if condition is true

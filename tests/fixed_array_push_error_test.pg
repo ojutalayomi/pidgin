@@ -1,0 +1,5 @@
+// expect: typecheck-error
+// The type checker reports changes to a variable holding a fixed [...] array (the runtime
+// also refuses; this test checks the static error is reported first).
+let sizes = [1, 2, 3];
+sizes.push(4);

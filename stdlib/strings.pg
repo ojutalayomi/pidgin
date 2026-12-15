@@ -1,0 +1,83 @@
+/** String helpers. Import with: get { padLeft, join } from strings; */
+
+/** `text` repeated `times` times. */
+pub function repeat(text: String, times: Integer) {
+    let result = "";
+    for (let i = 0; i < times; i++) {
+        result += text;
+    }
+    return result;
+}
+
+/** `text` padded on the left with `fill` (default " ") to at least `width` characters. */
+pub function padLeft(text: String, width: Integer, fill?: String) {
+    let pad = fill;
+    if (pad == nil || pad == "") {
+        pad = " ";
+    }
+    let result = text;
+    while (result.length() < width) {
+        result = pad + result;
+    }
+    return result;
+}
+
+/** `text` padded on the right with `fill` (default " ") to at least `width` characters. */
+pub function padRight(text: String, width: Integer, fill?: String) {
+    let pad = fill;
+    if (pad == nil || pad == "") {
+        pad = " ";
+    }
+    let result = text;
+    while (result.length() < width) {
+        result = result + pad;
+    }
+    return result;
+}
+
+/** The characters of `text` in reverse order. */
+pub function reverse(text: String) {
+    let result = "";
+    for (ch in text) {
+        result = ch + result;
+    }
+    return result;
+}
+
+/** `text` with its first character in upper case. */
+pub function capitalize(text: String) {
+    if (text.length() == 0) {
+        return text;
+    }
+    return text.substring(0, 1).toUpper() + text.substring(1, text.length());
+}
+
+/** Whether `text` is empty or only whitespace. */
+pub function isBlank(text: String) {
+    return text.trim() == "";
+}
+
+/** The strings in `parts` joined with `separator` between them. */
+pub function join(parts: array<string>, separator: String) {
+    let result = "";
+    let first = true;
+    for (part in parts) {
+        if (!first) {
+            result += separator;
+        }
+        result += part;
+        first = false;
+    }
+    return result;
+}
+
+/** The words in `text` (split on spaces, ignoring empty pieces). */
+pub function words(text: String) {
+    let result = {};
+    for (piece in text.split(" ")) {
+        if (piece != "") {
+            result.push(piece);
+        }
+    }
+    return result;
+}

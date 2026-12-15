@@ -45,7 +45,7 @@ pub fn register(globals: &mut HashMap<String, Value>) {
             if !args.is_empty() {
                 return Err("envVars does not take arguments".to_string());
             }
-            Ok(Value::Object(
+            Ok(Value::object(
                 std::env::vars()
                     .map(|(k, v)| (k, Value::String(v)))
                     .collect(),

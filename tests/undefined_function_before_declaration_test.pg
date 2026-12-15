@@ -1,0 +1,4 @@
+// At the top level a function exists only once its declaration has run, so calling it
+// earlier is an error (at runtime, and in the type checker).
+printLn "{}", later();
+function later() { return 1; }

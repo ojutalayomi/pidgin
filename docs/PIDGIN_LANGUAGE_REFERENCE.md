@@ -26,7 +26,7 @@ let name = "John";
 let age = 25;
 let isStudent = true;
 let scores = [85, 90, 78];
-let person = {"name": "Jane", "age": 30};
+let person = Object("name" => "Jane", "age" => 30);
 ```
 
 ### Public Variables
@@ -37,22 +37,45 @@ pub let publicVar = "accessible from other modules";
 ## Functions
 
 ### Function Declaration
+Every parameter needs a type. `?` makes a parameter optional (it is `nil` when omitted).
 ```pidgin
-function greet(name) {
+function greet(name: String) {
     return "Hello, " + name;
 }
 
-function add(a, b) {
+function add(a: Integer, b: Integer) {
     return a + b;
 }
 
-function factorial(n) {
+function factorial(n: Integer) {
     if (n <= 1) {
         return 1;
     }
     return n * factorial(n - 1);
 }
 ```
+
+A function body can call functions declared later in the file, and can read and update
+global variables.
+
+### Closures
+A function declared inside another function keeps the outer function's variables alive,
+even after the outer function returns:
+```pidgin
+function makeCounter() {
+    let count = 0;
+    function next() {
+        count += 1;
+        return count;
+    }
+    return next;
+}
+let counter = makeCounter();
+counter();
+printLn "{}", counter();   // 2
+```
+Functions see the variables of the scope they were declared in (and globals), not their
+caller's local variables.
 
 ### Public Functions
 ```pidgin
@@ -92,6 +115,22 @@ while (i < 5) {
 ```pidgin
 for (let i = 0; i < 5; i++) {
     printLn "Count: {}", i;
+}
+```
+
+### for-in Loops
+Loop over the elements of an array, the characters of a string, or the keys of an object
+(in sorted order). The loop runs over a snapshot, so changing the array inside it is safe.
+```pidgin
+for (n in {1, 2, 3}) {
+    printLn "{}", n;
+}
+for (let ch in "abc") {
+    print ch;
+}
+let config = Object("host" => "localhost", "port" => 8080);
+for (key in config) {
+    printLn "{} = {}", key, config.get(key);
 }
 ```
 
@@ -176,18 +215,25 @@ let last = arr.pop();  // last = 4, arr becomes {1, 2, 3}
 // Get length
 let len = arr.length(); // len = 3
 
-// Clear array
-arr.clear();           // arr becomes {}
-
-// Reverse array
+// Reverse array (in place)
 arr.reverse();         // arr becomes {3, 2, 1}
 
 // Insert at index
-arr.insert(1, 10);    // arr becomes {3, 10, 2, 1}
+arr.insert(1, 10);     // arr becomes {3, 10, 2, 1}
 
 // Remove at index
-arr.remove(1);        // arr becomes {3, 2, 1}
+arr.remove(1);         // arr becomes {3, 2, 1}
+
+// Copy part of it (start, end): a new array
+let firstTwo = arr.slice(0, 2); // {3, 2}
+
+// Clear array
+arr.clear();           // arr becomes {}
 ```
+
+Arrays and objects are shared references: `let b = arr;` makes `b` refer to the same array,
+so `b.push(1)` also changes `arr`, and a function that receives an array can change it.
+Use `slice(0, arr.length())` to copy an array.
 
 ### Array Indexing
 ```pidgin
@@ -252,13 +298,13 @@ let yearMonthDay = Date(2023, 12, 25); // Year, month, day
 
 ### Date Methods
 ```pidgin
-let date = Date(2023, 12, 25);
+let christmas = Date(2023, 12, 25);
 
-let year = date.getYear();   // 2023
-let month = date.getMonth(); // 12
-let day = date.getDay();     // 25
+let year = christmas.getYear();   // 2023
+let month = christmas.getMonth(); // 12
+let day = christmas.getDay();     // 25
 
-let formatted = date.format("YYYY-MM-DD"); // "2023-12-25"
+let formatted = christmas.format("%Y-%m-%d"); // "2023-12-25" (strftime-style format)
 ```
 
 ## Built-in Functions
@@ -296,7 +342,7 @@ values (`"..."` supports `\n`, `\t`, `\"` escapes; `'...'` is literal). Set
 
 ### JSON Operations
 ```pidgin
-let jsonStr = '{"name": "John", "age": 30}';
+let jsonStr = `{"name": "John", "age": 30}`;   // backtick strings don't need \" escapes
 let data = JSON_parse(jsonStr);
 
 let jsonBack = JSON_stringify(data);
@@ -313,11 +359,23 @@ let age = JSON_get(data, "age");      // 30
 ## Module System
 
 ### Importing Modules
+Only names declared with `pub` can be imported:
 ```pidgin
-get math from "math.pg";
-get {add, subtract} from "operations.pg";
-get * from "utils.pg";
+// operations.pg
+pub function add(a: Integer, b: Integer) { return a + b; }
+pub let VERSION = "1.0";
 ```
+```pidgin
+get add from operations.pg;                 // one name
+get { add, VERSION } from operations.pg;    // several names
+get { sqrt, PI } from math;                 // built-in standard library
+```
+
+Built-in modules: `math` (`PI`, `E`, `abs`, `min`, `max`, `clamp`, `sqrt`, `pow`, `floor`,
+`ceil`, `round`, `sum`, `average`, `isEven`, `isOdd`, `gcd`, `factorial`), `strings`
+(`repeat`, `padLeft`, `padRight`, `reverse`, `capitalize`, `isBlank`, `join`, `words`),
+`regex` (`isMatch`, `findAll`, `replace`) and `http` (`fetch`, `status`, `getJson`). A file
+with the same name next to your script takes precedence.
 
 ## Operators
 
@@ -380,8 +438,8 @@ let flag = true;          // Type: Boolean
 let empty = nil;          // Type: Nil
 let list = [1, 2, 3];    // Type: Array<Integer>
 let dynamic = {1, 2, 3}; // Type: DynamicArray
-let obj = {"key": "value"}; // Type: Object
-let date = Date();        // Type: Date
+let obj = Object("key" => "value"); // Type: Object
+let today = Date();       // Type: Date
 ```
 
 ### Type Checking
@@ -424,6 +482,32 @@ let a = 1 /* inline block */ + 2;
 
 ## Error Handling
 
+### try / catch / throw
+`try` runs a block; if anything in it raises an error, `catch` runs with the error
+message as a string. `throw` raises your own error.
+```pidgin
+function requirePositive(n: Integer) {
+    if (n < 0) {
+        throw "expected a positive number, got " + n;
+    }
+    return n;
+}
+
+try {
+    requirePositive(-1);
+} catch (e) {
+    printLn "Problem: {}", e;   // Problem: expected a positive number, got -1
+}
+
+try {
+    let data = JSON_parse(`{not json`);
+} catch (e) {
+    printLn "Invalid JSON: {}", e;
+}
+```
+`return`, `break` and `continue` inside `try` work as usual. An uncaught error stops the
+program and is reported with its source location.
+
 ### Common Error Types
 - **Parse Error**: Syntax errors in code
 - **Type Error**: Type mismatches
@@ -459,16 +543,17 @@ Error: Undefined variable 'x' at line 5 column 10
 ### Complete Program Example
 ```pidgin
 // Simple calculator program
-function add(a, b) {
+function add(a: Integer, b: Integer) {
     return a + b;
 }
 
-function multiply(a, b) {
+function multiply(a: Integer, b: Integer) {
     return a * b;
 }
 
-let num1 = readLine("Enter first number: ");
-let num2 = readLine("Enter second number: ");
+// readLine returns a string; convert it to a number
+let num1 = readLine("Enter first number: ").toInt();
+let num2 = readLine("Enter second number: ").toInt();
 
 let sum = add(num1, num2);
 let product = multiply(num1, num2);

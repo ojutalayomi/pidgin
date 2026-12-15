@@ -10,6 +10,9 @@ const RESERVED_KEYWORDS: &[&str] = &[
     "while",
     "break",
     "continue",
+    "try",
+    "catch",
+    "throw",
     "function",
     "return",
     "get",
@@ -202,7 +205,15 @@ impl Type {
 
     pub fn normalized(self) -> Type {
         match self {
-            Type::Union(types) => Type::Union(normalize_union_members(types)),
+            Type::Union(types) => {
+                let members = normalize_union_members(types);
+                // A union that may be anything is just "anything".
+                if members.contains(&Type::Any) {
+                    Type::Any
+                } else {
+                    Type::Union(members)
+                }
+            }
             other => other,
         }
     }
@@ -320,6 +331,20 @@ pub struct TypeEnv {
     block_decls: Vec<HashSet<String>>,
     /// Types of `return` statements seen while checking the current function body.
     return_types: Vec<Type>,
+    /// Signatures of functions declared later in an enclosing block. A function body only
+    /// runs when called, so it may call a function declared after it; top-level code may not
+    /// (at runtime a function exists once its declaration has executed).
+    hoisted_functions: HashMap<String, Type>,
+    /// Variables declared later in an enclosing block, usable inside function bodies for
+    /// the same reason (the body runs after the declaration).
+    hoisted_vars: HashMap<String, Type>,
+    /// Variables currently holding a fixed `[...]` array literal, which cannot be changed.
+    fixed_array_vars: HashSet<String>,
+    /// True while checking a function or method body.
+    in_function_body: bool,
+    /// Declared parameter names (`?` marks optional ones) per function, and per
+    /// `Class.method`, for the type report shown by editors.
+    param_names: HashMap<String, Vec<String>>,
 }
 
 impl TypeEnv {
@@ -333,6 +358,11 @@ impl TypeEnv {
             receiver_class_stack: Vec::new(),
             block_decls: vec![HashSet::new()],
             return_types: Vec::new(),
+            hoisted_functions: HashMap::new(),
+            hoisted_vars: HashMap::new(),
+            fixed_array_vars: HashSet::new(),
+            in_function_body: false,
+            param_names: HashMap::new(),
         };
 
         // Register built-in function types
@@ -347,9 +377,40 @@ impl TypeEnv {
         // Functions can read globals (and enclosing variables) at runtime.
         env.vars.clone_from(&outer.vars);
         env.functions.clone_from(&outer.functions);
+        env.hoisted_functions.clone_from(&outer.hoisted_functions);
+        env.hoisted_vars.clone_from(&outer.hoisted_vars);
         env.class_super.clone_from(&outer.class_super);
         env.class_methods.clone_from(&outer.class_methods);
+        env.in_function_body = true;
+        env.param_names.clone_from(&outer.param_names);
         env
+    }
+
+    /// Record the signatures of the functions declared directly in `statements`, so function
+    /// bodies can call functions declared later. Their return types are unknown until each
+    /// declaration is checked.
+    fn hoist_functions(&mut self, statements: &[Stmt]) {
+        for stmt in statements {
+            if let Stmt::VarDeclaration {
+                name,
+                type_annotation,
+                ..
+            } = stmt
+            {
+                let ty = type_annotation.clone().map(Type::from).unwrap_or(Type::Any);
+                self.hoisted_vars.entry(name.clone()).or_insert(ty);
+            }
+            if let Stmt::FunctionDeclaration {
+                name, parameters, ..
+            } = stmt
+            {
+                if parameters.iter().all(|p| p.type_annotation.is_some()) {
+                    let params = declared_param_types(parameters);
+                    self.hoisted_functions
+                        .insert(name.clone(), Type::Function(params, Box::new(Type::Any)));
+                }
+            }
+        }
     }
 
     pub fn push_receiver_class(&mut self, class_name: String) {
@@ -561,10 +622,17 @@ impl TypeEnv {
     }
 
     pub fn lookup_var(&self, name: &str) -> Result<Type, String> {
-        self.vars
-            .get(name)
-            .cloned()
-            .ok_or_else(|| format!("Undefined variable '{}'", name))
+        if let Some(ty) = self.vars.get(name) {
+            return Ok(ty.clone());
+        }
+        // Inside a function body, variables declared later in the enclosing block exist
+        // by the time the body runs.
+        if self.in_function_body {
+            if let Some(ty) = self.hoisted_vars.get(name) {
+                return Ok(ty.clone());
+            }
+        }
+        Err(format!("Undefined variable '{}'", name))
     }
 
     pub fn declare_fn(&mut self, name: &str, ty: Type) -> Result<(), String> {
@@ -589,10 +657,16 @@ impl TypeEnv {
         }
 
         // Then check user-defined functions
-        self.functions
-            .get(name)
-            .cloned()
-            .ok_or_else(|| format!("Undefined function '{}'", name))
+        if let Some(ty) = self.functions.get(name) {
+            return Ok(ty.clone());
+        }
+        // Inside a function body, functions declared later are callable too.
+        if self.in_function_body {
+            if let Some(ty) = self.hoisted_functions.get(name) {
+                return Ok(ty.clone());
+            }
+        }
+        Err(format!("Undefined function '{}'", name))
     }
 
     pub fn is_builtin(&self, name: &str) -> bool {
@@ -617,10 +691,73 @@ pub fn check_program_with_main(
     env: &mut TypeEnv,
     main_file: Option<&Path>,
 ) -> Result<(), String> {
+    env.hoist_functions(&prog.statements);
     for stmt in &prog.statements {
         check_statement(stmt, env, main_file)?;
     }
     Ok(())
+}
+
+/// Parameter names as written in the declaration (`x` or `x?`).
+fn parameter_labels(parameters: &[crate::ast::FunctionParameter]) -> Vec<String> {
+    parameters
+        .iter()
+        .map(|p| format!("{}{}", p.name, if p.optional { "?" } else { "" }))
+        .collect()
+}
+
+/// `fn(name: Type, ...) -> Return` when parameter names are known, else the plain type.
+fn describe_with_names(ty: &Type, names: Option<&Vec<String>>) -> String {
+    match (ty, names) {
+        (Type::Function(params, ret), Some(names)) if names.len() == params.len() => {
+            let params = names
+                .iter()
+                .zip(params)
+                .map(|(name, ty)| {
+                    // An optional parameter's type is `T | Nil`; show it as `name?: T`.
+                    let shown = match (name.ends_with('?'), ty) {
+                        (true, Type::Union(members)) => {
+                            let rest: Vec<Type> = members
+                                .iter()
+                                .filter(|t| **t != Type::Nil)
+                                .cloned()
+                                .collect();
+                            match rest.as_slice() {
+                                [one] => one.describe(),
+                                _ => Type::Union(rest).describe(),
+                            }
+                        }
+                        _ => ty.describe(),
+                    };
+                    format!("{name}: {shown}")
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            let ret = Type::Function(vec![], ret.clone()).describe();
+            let ret = ret.trim_start_matches("fn() ");
+            format!("fn({params}) {ret}")
+        }
+        _ => ty.describe(),
+    }
+}
+
+/// Parameter types of a declaration; optional parameters (`x?: T`) also accept nil.
+fn declared_param_types(parameters: &[crate::ast::FunctionParameter]) -> Vec<Type> {
+    parameters
+        .iter()
+        .map(|param| {
+            let base: Type = param
+                .type_annotation
+                .clone()
+                .map(Type::from)
+                .unwrap_or(Type::Any);
+            if param.optional {
+                make_optional_param_type(base)
+            } else {
+                base
+            }
+        })
+        .collect()
 }
 
 /// Resolve `from foo.pg`, type-check the module, verify exports, then merge symbols into `env`.
@@ -689,6 +826,9 @@ fn check_import_and_merge(
         let name = name_meta.name.as_str();
         if let Some(ty) = mod_env.functions.get(name).cloned() {
             env.declare_fn(name, ty)?;
+            if let Some(labels) = mod_env.param_names.get(name) {
+                env.param_names.insert(name.to_string(), labels.clone());
+            }
         } else if let Some(ty) = mod_env.vars.get(name).cloned() {
             env.declare_var(name, ty)?;
         } else {
@@ -838,6 +978,11 @@ fn check_statement(stmt: &Stmt, env: &mut TypeEnv, main_file: Option<&Path>) -> 
             ..
         } => {
             let annotated_ty = type_annotation.clone().map(Type::from);
+            if matches!(initializer, Some(Expr::FixedArray(_))) {
+                env.fixed_array_vars.insert(name.clone());
+            } else {
+                env.fixed_array_vars.remove(name);
+            }
 
             if let Some(init) = initializer {
                 let init_ty = check_expression(init, env)?;
@@ -923,10 +1068,51 @@ fn check_statement(stmt: &Stmt, env: &mut TypeEnv, main_file: Option<&Path>) -> 
 
             let fn_ty = Type::Function(param_types, Box::new(return_type));
             env.declare_fn(name, fn_ty)?;
+            env.param_names
+                .insert(name.clone(), parameter_labels(parameters));
             Ok(())
         }
         Stmt::Break | Stmt::Continue => Ok(()), // placement is checked by the parser
+        Stmt::ForIn {
+            variable,
+            iterable,
+            body,
+        } => {
+            let element = match check_expression(iterable, env)? {
+                Type::Array(element) => *element,
+                Type::String => Type::String, // characters
+                Type::Object | Type::Instance(_) => Type::String, // keys
+                Type::DynamicArray | Type::Any | Type::Union(_) => Type::Any,
+                other => {
+                    return Err(format!(
+                        "for-in can loop over arrays, strings and objects, not {}",
+                        other.describe()
+                    ))
+                }
+            };
+            env.push_block();
+            let result = env
+                .declare_var(variable, element)
+                .and_then(|_| check_statement(body, env, main_file));
+            env.pop_block();
+            result
+        }
+        Stmt::Try {
+            body,
+            error_name,
+            handler,
+        } => {
+            check_statement(body, env, main_file)?;
+            env.push_block();
+            let result = env
+                .declare_var(error_name, Type::String) // the error message
+                .and_then(|_| check_statement(handler, env, main_file));
+            env.pop_block();
+            result
+        }
+        Stmt::Throw(value) => check_expression(value, env).map(|_| ()),
         Stmt::Block(statements) => {
+            env.hoist_functions(statements);
             env.push_block();
             let result = statements
                 .iter()
@@ -1050,6 +1236,10 @@ fn check_statement(stmt: &Stmt, env: &mut TypeEnv, main_file: Option<&Path>) -> 
                     .entry(name.clone())
                     .or_default()
                     .insert(method_name.clone(), fn_ty);
+                env.param_names.insert(
+                    format!("{name}.{method_name}"),
+                    parameter_labels(parameters),
+                );
                 fn_env.pop_receiver_class();
             }
             Ok(())
@@ -1097,6 +1287,15 @@ fn map_binop_over_unions(
     }
 }
 
+/// If `expr` is a variable currently holding a fixed `[...]` array, its name.
+fn fixed_array_variable(expr: &Expr, env: &TypeEnv) -> Option<String> {
+    match expr {
+        Expr::Identifier { name, .. } if env.fixed_array_vars.contains(name) => Some(name.clone()),
+        Expr::FixedArray(_) => Some("[...]".to_string()),
+        _ => None,
+    }
+}
+
 /// Types whose values are objects with fields (`obj.name`).
 fn has_fields(ty: &Type) -> bool {
     match ty {
@@ -1132,10 +1331,11 @@ fn check_expression(expr: &Expr, env: &mut TypeEnv) -> Result<Type, String> {
         Expr::String(_) => Ok(Type::String),
         Expr::Boolean(_) => Ok(Type::Boolean),
         Expr::Nil => Ok(Type::Nil),
-        Expr::Identifier { name, .. } => {
-            let var_ty = env.lookup_var(name)?;
-            Ok(var_ty)
-        }
+        Expr::Identifier { name, .. } => match env.lookup_var(name) {
+            Ok(var_ty) => Ok(var_ty),
+            // A function name used as a value: `let f = square;`
+            Err(e) => env.lookup_fn(name).map_err(|_| e),
+        },
 
         Expr::FixedArray(elements) => {
             // Fixed arrays: all elements must share type
@@ -1367,6 +1567,11 @@ fn check_expression(expr: &Expr, env: &mut TypeEnv) -> Result<Type, String> {
             line,
             column,
         } => {
+            if let Some(name) = fixed_array_variable(array, env) {
+                return Err(format!(
+                    "Cannot assign to an element of '{name}': it is a fixed array [...] (use a dynamic array {{...}}) at line {line} column {column}"
+                ));
+            }
             let array_ty = check_expression(array, env)?;
             let index_ty = check_expression(index, env)?;
             let value_ty = check_expression(value, env)?;
@@ -1391,6 +1596,11 @@ fn check_expression(expr: &Expr, env: &mut TypeEnv) -> Result<Type, String> {
             }
         }
         Expr::Assignment { name, value, .. } => {
+            if matches!(**value, Expr::FixedArray(_)) {
+                env.fixed_array_vars.insert(name.clone());
+            } else {
+                env.fixed_array_vars.remove(name);
+            }
             // Handle assignment expressions
             let val_ty = check_expression(value, env)?;
             match env.lookup_var(name) {
@@ -1419,6 +1629,16 @@ fn check_expression(expr: &Expr, env: &mut TypeEnv) -> Result<Type, String> {
             line,
             column,
         } => {
+            if matches!(
+                method.as_str(),
+                "push" | "pop" | "insert" | "remove" | "clear"
+            ) {
+                if let Some(name) = fixed_array_variable(object, env) {
+                    return Err(format!(
+                        "Cannot call {method}() on '{name}': it is a fixed array [...] (use a dynamic array {{...}}) at line {line} column {column}"
+                    ));
+                }
+            }
             let obj_ty = check_expression(object, env)?;
             let arg_tys: Vec<Type> = arguments
                 .iter()
@@ -1447,7 +1667,7 @@ fn check_expression(expr: &Expr, env: &mut TypeEnv) -> Result<Type, String> {
                     }
                     Ok(Type::Integer)
                 }
-                ("push", Type::DynamicArray) => {
+                ("push", Type::DynamicArray | Type::Array(_)) => {
                     if arg_tys.len() != 1 {
                         return Err(format!(
                             "Array.push() expects 1 argument, got {}",
@@ -1456,13 +1676,13 @@ fn check_expression(expr: &Expr, env: &mut TypeEnv) -> Result<Type, String> {
                     }
                     Ok(Type::DynamicArray)
                 }
-                ("pop", Type::DynamicArray) => {
+                ("pop", Type::DynamicArray | Type::Array(_)) => {
                     if !arg_tys.is_empty() {
                         return Err("Array.pop() does not take arguments".to_string());
                     }
                     Ok(Type::Any) // Returns the popped element
                 }
-                ("clear", Type::DynamicArray) => {
+                ("clear", Type::DynamicArray | Type::Array(_)) => {
                     if !arg_tys.is_empty() {
                         return Err("Array.clear() does not take arguments".to_string());
                     }
@@ -1470,7 +1690,7 @@ fn check_expression(expr: &Expr, env: &mut TypeEnv) -> Result<Type, String> {
                 }
                 ("reverse", Type::Array(inner)) => Ok(Type::Array(inner.clone())),
                 ("reverse", Type::DynamicArray) => Ok(Type::DynamicArray),
-                ("insert", Type::DynamicArray) => {
+                ("insert", Type::DynamicArray | Type::Array(_)) => {
                     if arg_tys.len() != 2 {
                         return Err(format!(
                             "Array.insert() expects 2 arguments, got {}",
@@ -1485,7 +1705,7 @@ fn check_expression(expr: &Expr, env: &mut TypeEnv) -> Result<Type, String> {
                     }
                     Ok(Type::DynamicArray)
                 }
-                ("remove", Type::DynamicArray) => {
+                ("remove", Type::DynamicArray | Type::Array(_)) => {
                     if arg_tys.len() != 1 {
                         return Err(format!(
                             "Array.remove() expects 1 argument, got {}",
@@ -1500,7 +1720,7 @@ fn check_expression(expr: &Expr, env: &mut TypeEnv) -> Result<Type, String> {
                     }
                     Ok(Type::DynamicArray)
                 }
-                ("slice", Type::DynamicArray) => {
+                ("slice", Type::DynamicArray | Type::Array(_)) => {
                     // slice takes two integer arguments (start, end)
                     if arg_tys.len() != 2 {
                         return Err(format!(
@@ -1780,8 +2000,15 @@ fn check_expression(expr: &Expr, env: &mut TypeEnv) -> Result<Type, String> {
             line,
             column,
         } => {
+            // A declared function, or a variable holding one (`let f = square; f(2)`).
             let fn_ty = env
                 .lookup_fn(name)
+                .or_else(|e| match env.lookup_var(name) {
+                    Ok(ty @ Type::Function(..)) => Ok(ty),
+                    // Unknown at compile time: accept any arguments.
+                    Ok(Type::Any) => Ok(Type::Function(vec![Type::Nil], Box::new(Type::Any))),
+                    _ => Err(e),
+                })
                 .map_err(|e| format!("{} at line {} column {}", e, line, column))?;
             if let Type::Function(param_tys, ret_ty) = fn_ty {
                 // Handle variable arguments: if first param is Type::Nil, accept any number of args
@@ -2108,11 +2335,21 @@ pub fn generate_type_report(env: &TypeEnv) -> String {
     let mut report = String::new();
     report.push_str("=== Type System Report ===\n\n");
     section(&mut report, "Variables:\n", env.vars.iter());
-    section(&mut report, "\nUser Functions:\n", env.functions.iter());
+    let mut functions: Vec<String> = env
+        .functions
+        .iter()
+        .map(|(name, ty)| {
+            let shown = describe_with_names(ty, env.param_names.get(name));
+            format!("  {name}: {shown}\n")
+        })
+        .collect();
+    functions.sort();
+    report.push_str("\nUser Functions:\n");
+    functions.iter().for_each(|line| report.push_str(line));
 
     // Every method callable on each class (its own and inherited), as `Class.method: type`,
     // so editors can show return types for methods.
-    let mut methods: Vec<(String, Type)> = Vec::new();
+    let mut methods: Vec<(String, String)> = Vec::new();
     for class in env.class_methods.keys() {
         let mut names: Vec<&String> = Vec::new();
         let mut current = Some(class.clone());
@@ -2126,15 +2363,32 @@ pub fn generate_type_report(env: &TypeEnv) -> String {
         names.dedup();
         for method in names {
             if let Some(ty) = env.resolve_class_method(class, method) {
-                methods.push((format!("{class}.{method}"), ty));
+                // Parameter names come from whichever class in the chain defines it.
+                let mut owner = Some(class.clone());
+                let mut labels = None;
+                while let Some(name) = owner {
+                    if env
+                        .class_methods
+                        .get(&name)
+                        .is_some_and(|m| m.contains_key(method))
+                    {
+                        labels = env.param_names.get(&format!("{name}.{method}"));
+                        break;
+                    }
+                    owner = env.class_super.get(&name).cloned().flatten();
+                }
+                methods.push((
+                    format!("{class}.{method}"),
+                    describe_with_names(&ty, labels),
+                ));
             }
         }
     }
-    section(
-        &mut report,
-        "\nClass Methods:\n",
-        methods.iter().map(|(name, ty)| (name, ty)),
-    );
+    methods.sort();
+    report.push_str("\nClass Methods:\n");
+    for (name, shown) in &methods {
+        report.push_str(&format!("  {name}: {shown}\n"));
+    }
 
     section(&mut report, "\nBuilt-in Functions:\n", env.builtins.iter());
     report
@@ -2154,7 +2408,7 @@ fn check_method_call(
             }
             Ok(Type::Integer)
         }
-        ("push", Type::DynamicArray) => {
+        ("push", Type::DynamicArray | Type::Array(_)) => {
             if arg_types.len() != 1 {
                 return Err(format!(
                     "Array.push() expects 1 argument, got {}",
@@ -2163,13 +2417,13 @@ fn check_method_call(
             }
             Ok(Type::DynamicArray)
         }
-        ("pop", Type::DynamicArray) => {
+        ("pop", Type::DynamicArray | Type::Array(_)) => {
             if !arg_types.is_empty() {
                 return Err("Array.pop() does not take arguments".to_string());
             }
             Ok(Type::Any)
         }
-        ("clear", Type::DynamicArray) => {
+        ("clear", Type::DynamicArray | Type::Array(_)) => {
             if !arg_types.is_empty() {
                 return Err("Array.clear() does not take arguments".to_string());
             }
@@ -2177,7 +2431,7 @@ fn check_method_call(
         }
         ("reverse", Type::Array(inner)) => Ok(Type::Array(inner.clone())),
         ("reverse", Type::DynamicArray) => Ok(Type::DynamicArray),
-        ("insert", Type::DynamicArray) => {
+        ("insert", Type::DynamicArray | Type::Array(_)) => {
             if arg_types.len() != 2 || arg_types[0] != Type::Integer {
                 return Err(format!(
                     "Array.insert() index must be integer, got {}",
@@ -2190,7 +2444,7 @@ fn check_method_call(
             }
             Ok(Type::DynamicArray)
         }
-        ("remove", Type::DynamicArray) => {
+        ("remove", Type::DynamicArray | Type::Array(_)) => {
             if arg_types.len() != 1 || arg_types[0] != Type::Integer {
                 return Err(format!(
                     "Array.remove() index must be integer, got {}",
@@ -2203,7 +2457,7 @@ fn check_method_call(
             }
             Ok(Type::DynamicArray)
         }
-        ("slice", Type::DynamicArray) => {
+        ("slice", Type::DynamicArray | Type::Array(_)) => {
             if arg_types.len() != 2
                 || arg_types[0] != Type::Integer
                 || arg_types[1] != Type::Integer

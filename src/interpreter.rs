@@ -7,9 +7,11 @@ use crate::builtins::module_loader; // Import module loader
 use crate::builtins::regex; // Import regex functions
 use crate::token::TokenInfo; // Import necessary types from the Token module
 use chrono::{DateTime, Datelike, Local};
+use std::cell::RefCell;
 use std::collections::HashMap; // Import HashMap for variable storage
 use std::fmt;
 use std::io::{self, Write};
+use std::rc::Rc;
 use std::sync::Arc;
 
 // Define a custom result type for handling returns
@@ -31,18 +33,139 @@ pub enum Value {
     Number(f64),    // Numeric value
     String(String), // String value
     Boolean(bool),  // Boolean value
-    FixedArray(Vec<Value>),
-    DynamicArray(Vec<Value>),
-    Object(HashMap<String, Value>), // Object with key-value pairs
+    // Arrays and objects are shared references: assigning or passing one shares it, and
+    // changes made through any reference (including `this` in methods) are seen by all.
+    FixedArray(ArrayRef),
+    DynamicArray(ArrayRef),
+    Object(ObjectRef), // Object with key-value pairs
     Class {
         name: String,
         superclass: Option<String>,
         prototype: HashMap<String, Value>,
     },
-    Date(DateTime<Local>),                       // Date/time value
-    Nil,                                         // Nil (no value)
-    Function(Vec<FunctionParameter>, Box<Stmt>), // Function value (includes optional param info)
+    Date(DateTime<Local>), // Date/time value
+    Nil,                   // Nil (no value)
+    /// A user function: parameters, body, and the scope it was declared in (None for
+    /// top-level functions). Keeping that scope alive is what makes closures work.
+    Function(Vec<FunctionParameter>, Box<Stmt>, Option<ScopeRef>),
     NativeFunction(std::sync::Arc<dyn Fn(Vec<Value>) -> Result<Value, String> + Send + Sync>), // Native function
+}
+
+/// The variables of one function call, linked to the scope the function was declared in.
+/// Lookups walk this chain, then the globals (lexical scoping).
+pub struct Scope {
+    vars: RefCell<HashMap<String, Value>>,
+    parent: Option<ScopeRef>,
+}
+pub type ScopeRef = Rc<Scope>;
+
+impl Scope {
+    fn new(vars: HashMap<String, Value>, parent: Option<ScopeRef>) -> ScopeRef {
+        Rc::new(Scope {
+            vars: RefCell::new(vars),
+            parent,
+        })
+    }
+}
+
+/// Shared, mutable array storage.
+pub type ArrayRef = Rc<RefCell<Vec<Value>>>;
+/// Shared, mutable object storage.
+pub type ObjectRef = Rc<RefCell<HashMap<String, Value>>>;
+
+/// How deep printing, JSON conversion and `==` follow nested arrays/objects. Objects can
+/// contain themselves (`o.self = o`), so this keeps those operations from recursing forever.
+const MAX_NESTING: usize = 64;
+
+impl Value {
+    /// A new dynamic array `{...}`.
+    pub fn array(items: Vec<Value>) -> Value {
+        Value::DynamicArray(Rc::new(RefCell::new(items)))
+    }
+
+    /// A new fixed array `[...]`.
+    pub fn fixed_array(items: Vec<Value>) -> Value {
+        Value::FixedArray(Rc::new(RefCell::new(items)))
+    }
+
+    /// A new object.
+    pub fn object(fields: HashMap<String, Value>) -> Value {
+        Value::Object(Rc::new(RefCell::new(fields)))
+    }
+
+    fn render(&self, depth: usize) -> String {
+        if depth > MAX_NESTING {
+            return "...".to_string();
+        }
+        match self {
+            Value::FixedArray(arr) => {
+                let items: Vec<String> = arr.borrow().iter().map(|v| v.render(depth + 1)).collect();
+                format!("[{}]", items.join(", "))
+            }
+            Value::DynamicArray(arr) => {
+                let items: Vec<String> = arr.borrow().iter().map(|v| v.render(depth + 1)).collect();
+                format!("{{{}}}", items.join(", "))
+            }
+            Value::Object(obj) => {
+                let pairs: Vec<String> = obj
+                    .borrow()
+                    .iter()
+                    .filter(|(key, _)| key.as_str() != "__proto")
+                    .map(|(key, value)| format!("{key}: {}", value.render(depth + 1)))
+                    .collect();
+                format!("{{ {} }}", pairs.join(", "))
+            }
+            other => other.to_string(),
+        }
+    }
+
+    fn json_at(&self, depth: usize) -> serde_json::Value {
+        if depth > MAX_NESTING {
+            return serde_json::Value::Null;
+        }
+        match self {
+            Value::FixedArray(arr) | Value::DynamicArray(arr) => serde_json::Value::Array(
+                arr.borrow().iter().map(|v| v.json_at(depth + 1)).collect(),
+            ),
+            Value::Object(map) => serde_json::Value::Object(
+                map.borrow()
+                    .iter()
+                    .filter(|(key, _)| key.as_str() != "__proto")
+                    .map(|(k, v)| (k.clone(), v.json_at(depth + 1)))
+                    .collect(),
+            ),
+            other => other.to_json(),
+        }
+    }
+
+    fn equal_at(&self, other: &Value, depth: usize) -> bool {
+        if depth > MAX_NESTING {
+            return false;
+        }
+        match (self, other) {
+            (Value::FixedArray(a), Value::FixedArray(b))
+            | (Value::DynamicArray(a), Value::DynamicArray(b)) => {
+                if Rc::ptr_eq(a, b) {
+                    return true;
+                }
+                let (a, b) = (a.borrow(), b.borrow());
+                a.len() == b.len()
+                    && a.iter()
+                        .zip(b.iter())
+                        .all(|(x, y)| x.equal_at(y, depth + 1))
+            }
+            (Value::Object(a), Value::Object(b)) => {
+                if Rc::ptr_eq(a, b) {
+                    return true;
+                }
+                let (a, b) = (a.borrow(), b.borrow());
+                a.len() == b.len()
+                    && a.iter()
+                        .all(|(k, v)| b.get(k).is_some_and(|w| v.equal_at(w, depth + 1)))
+            }
+            _ => self.is_equal_scalar(other),
+        }
+    }
 }
 
 impl std::fmt::Debug for Value {
@@ -51,9 +174,9 @@ impl std::fmt::Debug for Value {
             Value::Number(n) => write!(f, "Number({:?})", n),
             Value::String(s) => write!(f, "String({:?})", s),
             Value::Boolean(b) => write!(f, "Boolean({:?})", b),
-            Value::FixedArray(arr) => write!(f, "FixedArray({:?})", arr),
-            Value::DynamicArray(arr) => write!(f, "DynamicArray({:?})", arr),
-            Value::Object(obj) => write!(f, "Object({:?})", obj),
+            Value::FixedArray(_) => write!(f, "FixedArray({})", self.render(0)),
+            Value::DynamicArray(_) => write!(f, "DynamicArray({})", self.render(0)),
+            Value::Object(_) => write!(f, "Object({})", self.render(0)),
             Value::Class {
                 name,
                 superclass,
@@ -64,7 +187,7 @@ impl std::fmt::Debug for Value {
             ),
             Value::Date(dt) => write!(f, "Date({:?})", dt),
             Value::Nil => write!(f, "Nil"),
-            Value::Function(params, _) => write!(f, "Function({:?}, <body>)", params),
+            Value::Function(params, ..) => write!(f, "Function({:?}, <body>)", params),
             Value::NativeFunction(_) => write!(f, "NativeFunction(<fn>)"),
         }
     }
@@ -78,7 +201,7 @@ impl fmt::Display for Value {
             Value::String(s) => write!(f, "{s}"), // Clone string
             Value::Boolean(b) => write!(f, "{b}"), // Convert bool to string
             Value::Nil => write!(f, "nil"),       // Nil as "nil"
-            Value::Function(params, _body) => {
+            Value::Function(params, ..) => {
                 let params_str = params
                     .iter()
                     .map(|p| p.name.as_str())
@@ -86,28 +209,8 @@ impl fmt::Display for Value {
                     .join(", ");
                 write!(f, "function({params_str}) {{ ... }}")
             }
-            Value::FixedArray(arr) => {
-                let elements = arr
-                    .iter()
-                    .map(|v| v.to_string())
-                    .collect::<Vec<String>>()
-                    .join(", ");
-                write!(f, "[{elements}]")
-            }
-            Value::DynamicArray(arr) => {
-                let elements = arr
-                    .iter()
-                    .map(|v| v.to_string())
-                    .collect::<Vec<String>>()
-                    .join(", ");
-                write!(f, "{{{elements}}}")
-            }
-            Value::Object(obj) => {
-                let mut pairs = Vec::new();
-                for (key, value) in obj {
-                    pairs.push(format!("{key}: {value}"));
-                }
-                write!(f, "{{ {} }}", pairs.join(", "))
+            Value::FixedArray(_) | Value::DynamicArray(_) | Value::Object(_) => {
+                write!(f, "{}", self.render(0))
             }
             Value::Class { name, .. } => write!(f, "<class {name}>"),
             Value::Date(dt) => {
@@ -133,18 +236,8 @@ impl Value {
                 .map(serde_json::Value::Number)
                 .unwrap_or(serde_json::Value::Null),
             Value::String(s) => serde_json::Value::String(s.clone()),
-            Value::FixedArray(arr) | Value::DynamicArray(arr) => {
-                let json_arr: Vec<serde_json::Value> = arr.iter().map(|v| v.to_json()).collect();
-                serde_json::Value::Array(json_arr)
-            }
-            Value::Object(map) => {
-                let mut json_obj = serde_json::Map::new();
-                for (k, v) in map {
-                    json_obj.insert(k.clone(), v.to_json());
-                }
-                serde_json::Value::Object(json_obj)
-            }
-            Value::Function(_, _) => serde_json::Value::String("[Function]".to_string()),
+            Value::FixedArray(_) | Value::DynamicArray(_) | Value::Object(_) => self.json_at(0),
+            Value::Function(..) => serde_json::Value::String("[Function]".to_string()),
             Value::Date(datetime) => serde_json::Value::String(datetime.to_rfc3339()),
             Value::NativeFunction(_) => serde_json::Value::String("[Native Function]".to_string()),
             Value::Class { name, .. } => serde_json::Value::String(format!("[Class:{name}]")),
@@ -160,14 +253,14 @@ impl Value {
             serde_json::Value::String(s) => Value::String(s),
             serde_json::Value::Array(arr) => {
                 let values: Vec<Value> = arr.into_iter().map(Value::from_json).collect();
-                Value::FixedArray(values)
+                Value::fixed_array(values)
             }
             serde_json::Value::Object(obj) => {
                 let mut map = HashMap::new();
                 for (k, v) in obj {
                     map.insert(k, Value::from_json(v));
                 }
-                Value::Object(map)
+                Value::object(map)
             }
         }
     }
@@ -198,20 +291,17 @@ impl Value {
         }
     }
 
-    // Optimized equality check
+    /// `==`: compares array and object contents (not identity).
     fn is_equal(&self, other: &Value) -> bool {
+        self.equal_at(other, 0)
+    }
+
+    fn is_equal_scalar(&self, other: &Value) -> bool {
         match (self, other) {
             (Value::Number(a), Value::Number(b)) => a == b,
             (Value::String(a), Value::String(b)) => a == b,
             (Value::Boolean(a), Value::Boolean(b)) => a == b,
             (Value::Nil, Value::Nil) => true,
-            (Value::FixedArray(a), Value::FixedArray(b))
-            | (Value::DynamicArray(a), Value::DynamicArray(b)) => {
-                if a.len() != b.len() {
-                    return false;
-                }
-                a.iter().zip(b.iter()).all(|(x, y)| x.is_equal(y))
-            }
             (Value::NativeFunction(_), _) | (_, Value::NativeFunction(_)) => false,
             (Value::Class { name: a, .. }, Value::Class { name: b, .. }) => a == b,
             _ => false,
@@ -219,11 +309,37 @@ impl Value {
     }
 }
 
+/// The message of an error without its source-location context (for `catch (e)`).
+fn error_summary(message: &str) -> String {
+    let first = message.split("\n   --> ").next().unwrap_or(message).trim();
+    first.strip_prefix("error: ").unwrap_or(first).to_string()
+}
+
+/// Find `name` on an object or along its `__proto` chain. Also returns the fields of the
+/// object that defines it (the method's owner, which `super` starts from).
+fn lookup_in_proto_chain(start: &ObjectRef, name: &str) -> Option<(Value, HashMap<String, Value>)> {
+    let mut cur = start.clone();
+    for _ in 0..64 {
+        let next = {
+            let fields = cur.borrow();
+            if let Some(v) = fields.get(name) {
+                return Some((v.clone(), fields.clone()));
+            }
+            match fields.get("__proto") {
+                Some(Value::Object(next)) => next.clone(),
+                _ => return None,
+            }
+        };
+        cur = next;
+    }
+    None
+}
+
 // Define the Interpreter struct, which executes the AST
 pub struct Interpreter {
     pub(crate) globals: HashMap<String, Value>, // Store global variables
     /// Call frames: locals + argument slots for nested user calls (avoid cloning all globals).
-    call_stack: Vec<HashMap<String, Value>>,
+    call_stack: Vec<ScopeRef>,
     /// Active user function names matching `call_stack`; used only for tail-call detection.
     fn_ctx: Vec<String>,
     /// Stack of method-owner prototypes for supporting `super.*()` inside methods.
@@ -302,8 +418,8 @@ impl Interpreter {
     /// Declare a variable in the current scope (`let`, function/class declarations,
     /// imports): a local inside a function call, otherwise a global.
     pub(crate) fn define_var(&mut self, name: &str, value: Value) {
-        if let Some(frame) = self.call_stack.last_mut() {
-            frame.insert(name.to_string(), value);
+        if let Some(scope) = self.call_stack.last() {
+            scope.vars.borrow_mut().insert(name.to_string(), value);
         } else {
             self.globals.insert(name.to_string(), value);
         }
@@ -313,11 +429,13 @@ impl Interpreter {
     /// defined, searching scopes in the same order as lookups, so a function can update a
     /// global. Assigning to a name that does not exist yet defines it in the current scope.
     pub(crate) fn assign_var(&mut self, name: &str, value: Value) {
-        for frame in self.call_stack.iter_mut().rev() {
-            if let Some(slot) = frame.get_mut(name) {
+        let mut scope = self.call_stack.last().cloned();
+        while let Some(current) = scope {
+            if let Some(slot) = current.vars.borrow_mut().get_mut(name) {
                 *slot = value;
                 return;
             }
+            scope = current.parent.clone();
         }
         if let Some(slot) = self.globals.get_mut(name) {
             *slot = value;
@@ -327,10 +445,13 @@ impl Interpreter {
     }
 
     fn lookup_var_clone(&self, name: &str) -> Option<Value> {
-        for frame in self.call_stack.iter().rev() {
-            if let Some(v) = frame.get(name) {
+        // The current call's scope, then the scopes it was declared in, then globals.
+        let mut scope = self.call_stack.last().cloned();
+        while let Some(current) = scope {
+            if let Some(v) = current.vars.borrow().get(name) {
                 return Some(v.clone());
             }
+            scope = current.parent.clone();
         }
         self.globals.get(name).cloned()
     }
@@ -368,6 +489,7 @@ impl Interpreter {
         fn_name: &str,
         params: &[FunctionParameter],
         body: &Stmt,
+        captured: Option<ScopeRef>,
         mut argv: Vec<Value>,
     ) -> Result<Value, String> {
         loop {
@@ -378,7 +500,8 @@ impl Interpreter {
                 bindings.insert(param.name.clone(), argv[i].clone());
             }
 
-            self.call_stack.push(bindings);
+            // The call's scope links to the scope the function was declared in.
+            self.call_stack.push(Scope::new(bindings, captured.clone()));
             self.fn_ctx.push(fn_name.to_string());
 
             let flow_result = self.execute_stmt(body);
@@ -480,61 +603,6 @@ impl Interpreter {
             ));
         }
         Ok(index as usize)
-    }
-
-    /// Write `value` back into the place `target` names, so `a[i] = x`, `o.f = x`,
-    /// `a[i][j] = x` and `o.f[i] = x` update the variable they start from.
-    fn store_into(&mut self, target: &Expr, value: Value) -> Result<(), String> {
-        match target {
-            Expr::Identifier { name, .. } => {
-                self.assign_var(name, value);
-                Ok(())
-            }
-            Expr::This { .. } => match self.call_stack.last_mut() {
-                // Same scope as this.set(...): the method's own `this`.
-                Some(frame) if frame.contains_key("this") => {
-                    frame.insert("this".to_string(), value);
-                    Ok(())
-                }
-                _ => Err("`this` can only be used inside a class method".to_string()),
-            },
-            Expr::Index { array, index, .. } => {
-                let idx = self.evaluate_expr(index)?;
-                let updated = match (self.evaluate_expr(array)?, idx) {
-                    (Value::DynamicArray(mut items), Value::Number(i)) => {
-                        let slot = Self::array_slot(i, items.len())?;
-                        items[slot] = value;
-                        Value::DynamicArray(items)
-                    }
-                    (other, _) => {
-                        return Err(format!(
-                            "Cannot index-assign into {} (only dynamic arrays)",
-                            other.type_name()
-                        ))
-                    }
-                };
-                self.store_into(array, updated)
-            }
-            Expr::Field { object, name, .. } => {
-                let updated = match self.evaluate_expr(object)? {
-                    Value::Object(mut map) => {
-                        map.insert(name.clone(), value);
-                        Value::Object(map)
-                    }
-                    other => {
-                        return Err(format!(
-                            "Cannot set field '{name}' on {} (only objects have fields)",
-                            other.type_name()
-                        ))
-                    }
-                };
-                self.store_into(object, updated)
-            }
-            _ => Err(
-                "Invalid assignment target: expected a variable, `array[index]` or `object.field`"
-                    .to_string(),
-            ),
-        }
     }
 
     /// Point error messages at new source text (the REPL calls this for each entry).
@@ -655,8 +723,13 @@ impl Interpreter {
                 parameters,
                 body,
             } => {
-                let function_value = Value::Function(parameters.clone(), body.clone()); // Create function value
-                                                                                        // Ephemeral defs inside a user call (same semantics as cloning the whole globals map).
+                // Capture the scope it is declared in, so it can use (and keep alive) the
+                // enclosing function's variables: closures.
+                let function_value = Value::Function(
+                    parameters.clone(),
+                    body.clone(),
+                    self.call_stack.last().cloned(),
+                );
                 self.define_var(name, function_value);
                 Ok(ControlFlow::None)
             }
@@ -675,6 +748,71 @@ impl Interpreter {
                 }
                 Ok(ControlFlow::None)
             }
+            Stmt::ForIn {
+                variable,
+                iterable,
+                body,
+            } => {
+                // Iterate over a snapshot, so changing the collection in the loop is safe.
+                let items: Vec<Value> = match self.evaluate_expr(iterable)? {
+                    Value::FixedArray(items) | Value::DynamicArray(items) => items.borrow().clone(),
+                    Value::String(text) => {
+                        text.chars().map(|c| Value::String(c.to_string())).collect()
+                    }
+                    Value::Object(fields) => {
+                        // Keys, sorted so the order is the same on every run
+                        let mut keys: Vec<String> = fields
+                            .borrow()
+                            .keys()
+                            .filter(|k| k.as_str() != "__proto")
+                            .cloned()
+                            .collect();
+                        keys.sort();
+                        keys.into_iter().map(Value::String).collect()
+                    }
+                    other => {
+                        return Err(format!(
+                            "for-in can loop over arrays, strings and objects, not {}",
+                            other.type_name()
+                        ))
+                    }
+                };
+                for item in items {
+                    self.define_var(variable, item);
+                    match self.execute_stmt(body)? {
+                        ControlFlow::Break => break,
+                        ControlFlow::None | ControlFlow::Continue => {}
+                        flow => return Ok(flow), // return
+                    }
+                }
+                Ok(ControlFlow::None)
+            }
+            Stmt::Try {
+                body,
+                error_name,
+                handler,
+            } => {
+                let (calls, fns, owners) = (
+                    self.call_stack.len(),
+                    self.fn_ctx.len(),
+                    self.method_owner_stack.len(),
+                );
+                match self.execute_stmt(body) {
+                    Ok(flow) => Ok(flow),
+                    Err(message) => {
+                        // Unwind anything the failed code left on the stacks.
+                        self.call_stack.truncate(calls);
+                        self.fn_ctx.truncate(fns);
+                        self.method_owner_stack.truncate(owners);
+                        self.define_var(error_name, Value::String(error_summary(&message)));
+                        self.execute_stmt(handler)
+                    }
+                }
+            }
+            Stmt::Throw(value) => Err(match self.evaluate_expr(value)? {
+                Value::String(message) => message,
+                other => other.to_string(),
+            }),
             Stmt::Break => Ok(ControlFlow::Break),
             Stmt::Continue => Ok(ControlFlow::Continue),
             Stmt::If {
@@ -761,7 +899,7 @@ impl Interpreter {
                     let Some(Value::Class { prototype, .. }) = self.globals.get(super_name) else {
                         return Err(format!("Undefined superclass '{}'", super_name));
                     };
-                    proto.insert("__proto".to_string(), Value::Object(prototype.clone()));
+                    proto.insert("__proto".to_string(), Value::object(prototype.clone()));
                 }
 
                 for m in methods {
@@ -776,7 +914,11 @@ impl Interpreter {
                     };
                     proto.insert(
                         mname.clone(),
-                        Value::Function(parameters.clone(), body.clone()),
+                        Value::Function(
+                            parameters.clone(),
+                            body.clone(),
+                            self.call_stack.last().cloned(),
+                        ),
                     );
                 }
 
@@ -874,27 +1016,7 @@ impl Interpreter {
         // call it and bind `this` for user-defined functions. Track the owner proto
         // so `super.*()` can resolve to the owner's `__proto`.
         if let Value::Object(obj) = &object_val {
-            fn lookup_method(
-                mut cur: &HashMap<String, Value>,
-                name: &str,
-            ) -> Option<(Value, HashMap<String, Value>)> {
-                let mut steps = 0usize;
-                loop {
-                    if let Some(v) = cur.get(name) {
-                        return Some((v.clone(), cur.clone()));
-                    }
-                    let Some(Value::Object(next)) = cur.get("__proto") else {
-                        return None;
-                    };
-                    cur = next;
-                    steps += 1;
-                    if steps > 64 {
-                        return None;
-                    }
-                }
-            }
-
-            if let Some((callable, owner)) = lookup_method(obj, method) {
+            if let Some((callable, owner)) = lookup_in_proto_chain(obj, method) {
                 let mut evaluated_args = Vec::with_capacity(arguments.len());
                 for arg in arguments {
                     evaluated_args.push(self.evaluate_expr(arg)?);
@@ -906,7 +1028,7 @@ impl Interpreter {
                         argv.extend(evaluated_args);
                         return f(argv);
                     }
-                    Value::Function(params, body) => {
+                    Value::Function(params, body, captured) => {
                         let argv = Self::finalize_call_argv(&params, evaluated_args, method)?;
                         let mut bindings = HashMap::with_capacity(params.len().saturating_add(3));
                         bindings.insert("this".to_string(), object_val.clone());
@@ -914,7 +1036,7 @@ impl Interpreter {
                             bindings.insert(param.name.clone(), argv[i].clone());
                         }
 
-                        self.call_stack.push(bindings);
+                        self.call_stack.push(Scope::new(bindings, captured));
                         self.fn_ctx.push(method.to_string());
                         self.method_owner_stack.push(owner);
                         let flow_result = self.execute_stmt(body.as_ref());
@@ -1024,17 +1146,10 @@ impl Interpreter {
                     return Err("push expects 1 argument".to_string());
                 }
                 let arg_val = self.evaluate_expr(&arguments[0])?;
-
-                match (object, object_val) {
-                    (Expr::Identifier { name, .. }, Value::DynamicArray(mut arr)) => {
-                        arr.push(arg_val);
-                        // write back to the variable for in-place semantics
-                        self.assign_var(name, Value::DynamicArray(arr.clone()));
-                        Ok(Value::DynamicArray(arr))
-                    }
-                    (_, Value::DynamicArray(mut arr)) => {
-                        // Not an assignable target; still return updated array value
-                        arr.push(arg_val);
+                match object_val {
+                    // In place: every reference to the array sees the new element.
+                    Value::DynamicArray(arr) => {
+                        arr.borrow_mut().push(arg_val);
                         Ok(Value::DynamicArray(arr))
                     }
                     _ => Err("Push method can only be called on dynamic arrays".to_string()),
@@ -1043,25 +1158,11 @@ impl Interpreter {
             "pop" => {
                 // Array pop method: arr.pop()
                 if arguments.is_empty() {
-                    match (object, object_val) {
-                        (Expr::Identifier { name, .. }, Value::DynamicArray(mut arr)) => {
-                            if arr.is_empty() {
-                                Err("Cannot pop from empty array".to_string())
-                            } else {
-                                let popped = arr.pop().unwrap();
-                                // write back the mutated array
-                                self.assign_var(name, Value::DynamicArray(arr));
-                                Ok(popped)
-                            }
-                        }
-                        (_, Value::DynamicArray(mut arr)) => {
-                            if arr.is_empty() {
-                                Err("Cannot pop from empty array".to_string())
-                            } else {
-                                let popped = arr.pop().unwrap();
-                                Ok(popped)
-                            }
-                        }
+                    match object_val {
+                        Value::DynamicArray(arr) => arr
+                            .borrow_mut()
+                            .pop()
+                            .ok_or_else(|| "Cannot pop from empty array".to_string()),
                         _ => Err("Pop method can only be called on dynamic arrays".to_string()),
                     }
                 } else {
@@ -1073,7 +1174,7 @@ impl Interpreter {
                 if arguments.is_empty() {
                     match object_val {
                         Value::FixedArray(arr) | Value::DynamicArray(arr) => {
-                            Ok(Value::Number(arr.len() as f64))
+                            Ok(Value::Number(arr.borrow().len() as f64))
                         }
                         // Characters, not bytes: "héllo".length() == 5
                         Value::String(text) => Ok(Value::Number(text.chars().count() as f64)),
@@ -1086,13 +1187,11 @@ impl Interpreter {
             "clear" => {
                 // Array clear method: arr.clear()
                 if arguments.is_empty() {
-                    match (object, object_val) {
-                        (Expr::Identifier { name, .. }, Value::DynamicArray(_)) => {
-                            let new_arr: Vec<Value> = Vec::new();
-                            self.assign_var(name, Value::DynamicArray(new_arr.clone()));
-                            Ok(Value::DynamicArray(new_arr))
+                    match object_val {
+                        Value::DynamicArray(arr) => {
+                            arr.borrow_mut().clear();
+                            Ok(Value::DynamicArray(arr))
                         }
-                        (_, Value::DynamicArray(_)) => Ok(Value::DynamicArray(Vec::new())),
                         _ => Err("Clear method can only be called on dynamic arrays".to_string()),
                     }
                 } else {
@@ -1155,8 +1254,13 @@ impl Interpreter {
                 // Object keys method: obj.keys()
                 if arguments.is_empty() {
                     if let Value::Object(obj) = object_val {
-                        let keys = obj.keys().map(|k| Value::String(k.clone())).collect();
-                        Ok(Value::DynamicArray(keys))
+                        let keys = obj
+                            .borrow()
+                            .keys()
+                            .filter(|k| k.as_str() != "__proto") // internal class link
+                            .map(|k| Value::String(k.clone()))
+                            .collect();
+                        Ok(Value::array(keys))
                     } else {
                         Err("keys method can only be called on Object".to_string())
                     }
@@ -1166,8 +1270,8 @@ impl Interpreter {
             }
             "insert" => {
                 // Array insert method: arr.insert(index, value)
-                match (object, object_val) {
-                    (receiver_expr, Value::DynamicArray(mut arr)) => {
+                match object_val {
+                    Value::DynamicArray(arr) => {
                         if arguments.len() != 2 {
                             return Err("insert() requires exactly two arguments".to_string());
                         }
@@ -1176,17 +1280,14 @@ impl Interpreter {
                             Value::Number(n) => n as usize,
                             _ => return Err("insert() index must be a number".to_string()),
                         };
-                        if index > arr.len() {
+                        let value = self.evaluate_expr(&arguments[1])?;
+                        let len = arr.borrow().len();
+                        if index > len {
                             return Err(format!(
-                                "Insert index {index} out of bounds (array length: {})",
-                                arr.len()
+                                "Insert index {index} out of bounds (array length: {len})"
                             ));
                         }
-                        let value = self.evaluate_expr(&arguments[1])?;
-                        arr.insert(index, value);
-                        if let Expr::Identifier { name, .. } = receiver_expr {
-                            self.assign_var(name, Value::DynamicArray(arr.clone()));
-                        }
+                        arr.borrow_mut().insert(index, value);
                         Ok(Value::DynamicArray(arr))
                     }
                     _ => Err("insert method can only be called on dynamic arrays".to_string()),
@@ -1200,20 +1301,15 @@ impl Interpreter {
                 let arg_val = self.evaluate_expr(&arguments[0])?;
                 if let Value::Number(index) = arg_val {
                     let idx = index as usize;
-                    match (object, object_val) {
-                        (receiver_expr, Value::DynamicArray(mut arr)) => {
-                            if idx >= arr.len() {
+                    match object_val {
+                        Value::DynamicArray(arr) => {
+                            let len = arr.borrow().len();
+                            if idx >= len {
                                 return Err(format!(
-                                    "Index {} out of bounds for array of length {}",
-                                    idx,
-                                    arr.len()
+                                    "Index {idx} out of bounds for array of length {len}"
                                 ));
                             }
-                            let _removed = arr.remove(idx);
-                            // write back if receiver is an identifier
-                            if let Expr::Identifier { name, .. } = receiver_expr {
-                                self.assign_var(name, Value::DynamicArray(arr.clone()));
-                            }
+                            arr.borrow_mut().remove(idx);
                             Ok(Value::DynamicArray(arr))
                         }
                         _ => Err("Remove method can only be called on dynamic arrays".to_string()),
@@ -1235,18 +1331,17 @@ impl Interpreter {
                     if let (Value::Number(start), Value::Number(end)) = (start_val, end_val) {
                         let start_idx = start as usize;
                         let end_idx = end as usize;
-
-                        if start_idx > arr.len() || end_idx > arr.len() || start_idx > end_idx {
+                        let items = arr.borrow();
+                        if start_idx > items.len() || end_idx > items.len() || start_idx > end_idx {
                             return Err(format!(
                                 "Invalid slice indices: start={}, end={}, array length={}",
                                 start_idx,
                                 end_idx,
-                                arr.len()
+                                items.len()
                             ));
                         }
-
-                        let sliced = arr[start_idx..end_idx].to_vec();
-                        Ok(Value::DynamicArray(sliced))
+                        // A new array: changing the slice does not affect the original.
+                        Ok(Value::array(items[start_idx..end_idx].to_vec()))
                     } else {
                         Err("Slice method requires integer start and end arguments".to_string())
                     }
@@ -1257,20 +1352,17 @@ impl Interpreter {
             "reverse" => {
                 // Array reverse method: arr.reverse()
                 if arguments.is_empty() {
-                    match (object, object_val) {
-                        (receiver_expr, Value::DynamicArray(mut arr)) => {
-                            arr.reverse();
-                            if let Expr::Identifier { name, .. } = receiver_expr {
-                                self.assign_var(name, Value::DynamicArray(arr.clone()));
-                            }
+                    match object_val {
+                        // Dynamic arrays reverse in place.
+                        Value::DynamicArray(arr) => {
+                            arr.borrow_mut().reverse();
                             Ok(Value::DynamicArray(arr))
                         }
-                        (receiver_expr, Value::FixedArray(mut arr)) => {
-                            arr.reverse();
-                            if let Expr::Identifier { name, .. } = receiver_expr {
-                                self.assign_var(name, Value::FixedArray(arr.clone()));
-                            }
-                            Ok(Value::FixedArray(arr))
+                        // Fixed arrays cannot change: return a reversed copy.
+                        Value::FixedArray(arr) => {
+                            let mut items = arr.borrow().clone();
+                            items.reverse();
+                            Ok(Value::fixed_array(items))
                         }
                         _ => Err("reverse method can only be called on arrays".to_string()),
                     }
@@ -1378,7 +1470,7 @@ impl Interpreter {
                             .map(|p| Value::String(p.to_string()))
                             .collect::<Vec<_>>()
                     };
-                    Ok(Value::DynamicArray(parts))
+                    Ok(Value::array(parts))
                 } else {
                     Err("split method can only be called on strings".to_string())
                 }
@@ -1505,7 +1597,7 @@ impl Interpreter {
             }
             "set" => {
                 // Object set method: obj.set(key, value)
-                if let Value::Object(mut obj) = object_val {
+                if let Value::Object(obj) = object_val {
                     if arguments.len() != 2 {
                         return Err("set() requires exactly two arguments".to_string());
                     }
@@ -1520,23 +1612,10 @@ impl Interpreter {
                         }
                     };
                     let value = self.evaluate_expr(&arguments[1])?;
-                    obj.insert(key, value);
-                    let updated = Value::Object(obj);
-
-                    // Special-case: allow `this.set(...)` to mutate `this` binding.
-                    match object {
-                        Expr::This { .. } => {
-                            if let Some(frame) = self.call_stack.last_mut() {
-                                frame.insert("this".to_string(), updated.clone());
-                            }
-                        }
-                        Expr::Identifier { name, .. } => {
-                            self.assign_var(name, updated.clone());
-                        }
-                        _ => {}
-                    }
-
-                    Ok(updated)
+                    // In place (objects are shared), returning the object so calls chain:
+                    // this.set("a", 1).set("b", 2)
+                    obj.borrow_mut().insert(key, value);
+                    Ok(Value::Object(obj))
                 } else {
                     Err("set method can only be called on objects".to_string())
                 }
@@ -1552,11 +1631,8 @@ impl Interpreter {
                         Value::String(s) => s,
                         _ => return Err("get() requires a string key argument".to_string()),
                     };
-                    if let Some(value) = obj.get(&key) {
-                        Ok(value.clone())
-                    } else {
-                        Ok(Value::Nil) // Return nil if key doesn't exist
-                    }
+                    // nil if the key doesn't exist
+                    Ok(obj.borrow().get(&key).cloned().unwrap_or(Value::Nil))
                 } else {
                     Err("get method can only be called on objects".to_string())
                 }
@@ -1572,7 +1648,7 @@ impl Interpreter {
                         Value::String(s) => s,
                         _ => return Err("has() requires a string key argument".to_string()),
                     };
-                    Ok(Value::Boolean(obj.contains_key(&key)))
+                    Ok(Value::Boolean(obj.borrow().contains_key(&key)))
                 } else {
                     Err("has method can only be called on objects".to_string())
                 }
@@ -1605,41 +1681,25 @@ impl Interpreter {
                 for e in elements {
                     vals.push(self.evaluate_expr(e)?);
                 }
-                Ok(Value::FixedArray(vals))
+                Ok(Value::fixed_array(vals))
             }
             Expr::DynamicArray(elements) => {
                 let mut vals = Vec::new();
                 for e in elements {
                     vals.push(self.evaluate_expr(e)?);
                 }
-                Ok(Value::DynamicArray(vals))
+                Ok(Value::array(vals))
             }
             Expr::Index { array, index, .. } => {
                 let array_val = self.evaluate_expr(array)?;
                 let index_val = self.evaluate_expr(index)?;
 
                 match (array_val, index_val) {
-                    (Value::FixedArray(arr), Value::Number(idx)) => {
-                        let idx = idx as usize;
-                        if idx >= arr.len() {
-                            return Err(format!(
-                                "Index {} out of bounds for array of length {}",
-                                idx,
-                                arr.len()
-                            ));
-                        }
-                        Ok(arr[idx].clone())
-                    }
-                    (Value::DynamicArray(arr), Value::Number(idx)) => {
-                        let idx = idx as usize;
-                        if idx >= arr.len() {
-                            return Err(format!(
-                                "Index {} out of bounds for array of length {}",
-                                idx,
-                                arr.len()
-                            ));
-                        }
-                        Ok(arr[idx].clone())
+                    (Value::FixedArray(arr) | Value::DynamicArray(arr), Value::Number(idx)) => {
+                        let items = arr.borrow();
+                        // Negative and fractional indexes are errors (not silently 0).
+                        let slot = Self::array_slot(idx, items.len())?;
+                        Ok(items[slot].clone())
                     }
                     _ => Err("Can only index arrays with integer indices".to_string()),
                 }
@@ -1800,7 +1860,7 @@ impl Interpreter {
                 Ok(val)
             }
             Expr::Field { object, name, .. } => match self.evaluate_expr(object)? {
-                Value::Object(map) => Ok(map.get(name).cloned().unwrap_or(Value::Nil)),
+                Value::Object(map) => Ok(map.borrow().get(name).cloned().unwrap_or(Value::Nil)),
                 other => Err(format!(
                     "Cannot read field '{name}' of {} (only objects have fields)",
                     other.type_name()
@@ -1814,11 +1874,12 @@ impl Interpreter {
             } => {
                 let val = self.evaluate_expr(value)?;
                 let idx = self.evaluate_expr(index)?;
-                let updated = match (self.evaluate_expr(array)?, idx) {
-                    (Value::DynamicArray(mut items), Value::Number(i)) => {
+                // Arrays are shared, so updating the element updates every reference to it.
+                match (self.evaluate_expr(array)?, idx) {
+                    (Value::DynamicArray(items), Value::Number(i)) => {
+                        let mut items = items.borrow_mut();
                         let slot = Self::array_slot(i, items.len())?;
                         items[slot] = val.clone();
-                        Value::DynamicArray(items)
                     }
                     (Value::FixedArray(_), _) => {
                         return Err(
@@ -1838,8 +1899,7 @@ impl Interpreter {
                             other.type_name()
                         ))
                     }
-                };
-                self.store_into(array, updated)?;
+                }
                 Ok(val)
             }
             Expr::SetField {
@@ -1849,10 +1909,9 @@ impl Interpreter {
                 ..
             } => {
                 let val = self.evaluate_expr(value)?;
-                let updated = match self.evaluate_expr(object)? {
-                    Value::Object(mut map) => {
-                        map.insert(name.clone(), val.clone());
-                        Value::Object(map)
+                match self.evaluate_expr(object)? {
+                    Value::Object(map) => {
+                        map.borrow_mut().insert(name.clone(), val.clone());
                     }
                     other => {
                         return Err(format!(
@@ -1860,8 +1919,7 @@ impl Interpreter {
                             other.type_name()
                         ))
                     }
-                };
-                self.store_into(object, updated)?;
+                }
                 Ok(val)
             }
             Expr::MethodCall {
@@ -1920,13 +1978,13 @@ impl Interpreter {
                 };
 
                 let mut instance = HashMap::new();
-                instance.insert("__proto".to_string(), Value::Object(prototype.clone()));
-                let mut instance_val = Value::Object(instance);
+                instance.insert("__proto".to_string(), Value::object(prototype.clone()));
+                let mut instance_val = Value::object(instance);
 
-                // If init exists, call it (as a normal method): init(args...)
+                // If init exists (on the class or a parent class), call it: init(args...)
                 if let Value::Object(obj) = &instance_val {
-                    if let Some(Value::Object(proto)) = obj.get("__proto") {
-                        if proto.contains_key("init") {
+                    {
+                        if lookup_in_proto_chain(obj, "init").is_some() {
                             // Synthesize a direct method invocation by reusing lookup+invoke logic
                             // through `MethodCall` evaluation path.
                             // Temporarily bind a special name to represent the instance.
@@ -1975,27 +2033,8 @@ impl Interpreter {
                 };
 
                 // Find method on super prototype chain
-                fn lookup(
-                    mut cur: &HashMap<String, Value>,
-                    name: &str,
-                ) -> Option<(Value, HashMap<String, Value>)> {
-                    let mut steps = 0usize;
-                    loop {
-                        if let Some(v) = cur.get(name) {
-                            return Some((v.clone(), cur.clone()));
-                        }
-                        let Some(Value::Object(next)) = cur.get("__proto") else {
-                            return None;
-                        };
-                        cur = next;
-                        steps += 1;
-                        if steps > 64 {
-                            return None;
-                        }
-                    }
-                }
-
-                let Some((callable, super_owner)) = lookup(super_proto, method) else {
+                let Some((callable, super_owner)) = lookup_in_proto_chain(super_proto, method)
+                else {
                     return Err(format!("Undefined super method '{}'", method));
                 };
 
@@ -2011,7 +2050,7 @@ impl Interpreter {
                         argv.extend(evaluated_args);
                         f(argv)
                     }
-                    Value::Function(params, body) => {
+                    Value::Function(params, body, captured) => {
                         let argv = Self::finalize_call_argv(&params, evaluated_args, method)?;
                         let mut bindings = HashMap::with_capacity(params.len().saturating_add(3));
                         bindings.insert("this".to_string(), this_val);
@@ -2019,7 +2058,7 @@ impl Interpreter {
                             bindings.insert(param.name.clone(), argv[i].clone());
                         }
 
-                        self.call_stack.push(bindings);
+                        self.call_stack.push(Scope::new(bindings, captured));
                         self.fn_ctx.push(method.to_string());
                         self.method_owner_stack.push(super_owner);
                         let flow_result = self.execute_stmt(body.as_ref());
@@ -2067,12 +2106,12 @@ impl Interpreter {
                 }
 
                 // Next, check for user-defined functions
-                if let Some(Value::Function(params, body)) = self.globals.get(name).cloned() {
+                if let Some(Value::Function(params, body, captured)) = self.lookup_var_clone(name) {
                     let mut argv = Vec::with_capacity(arguments.len());
                     for arg in arguments {
                         argv.push(self.evaluate_expr(arg)?);
                     }
-                    return self.invoke_user_function(name, &params, body.as_ref(), argv);
+                    return self.invoke_user_function(name, &params, body.as_ref(), captured, argv);
                 }
 
                 // Finally, undefined function (call-site location is added by the caller)
@@ -2180,11 +2219,11 @@ impl Interpreter {
 
         // If no arguments, return empty object
         if arguments.is_empty() {
-            return Ok(Value::Object(obj));
+            return Ok(Value::object(obj));
         }
 
         // If odd number of arguments, error
-        if arguments.len() % 2 != 0 {
+        if !arguments.len().is_multiple_of(2) {
             return Err(
                 "Object() requires an even number of arguments (key-value pairs)".to_string(),
             );
@@ -2211,7 +2250,7 @@ impl Interpreter {
             obj.insert(key, value);
         }
 
-        Ok(Value::Object(obj))
+        Ok(Value::object(obj))
     }
 
     // Built-in function: readFile(path)

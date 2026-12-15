@@ -1,0 +1,28 @@
+// A function body may call functions declared after it; nested functions and
+// function aliases work inside functions.
+
+function isEven(n: Integer) {
+    if (n == 0) { return true; }
+    return isOdd(n - 1);        // declared below
+}
+function isOdd(n: Integer) {
+    if (n == 0) { return false; }
+    return isEven(n - 1);
+}
+if (!isEven(10) || isOdd(10)) { __assert_fail(); }
+
+function outer() {
+    function first() { return second() + 1; }   // nested, calls a later nested function
+    function second() { return 41; }
+    return first();
+}
+if (outer() != 42) { __assert_fail(); }
+
+function square(x: Integer) { return x * x; }
+function viaAlias() {
+    let f = square;
+    return f(6);
+}
+if (viaAlias() != 36) { __assert_fail(); }
+
+printLn "Function order test completed!";

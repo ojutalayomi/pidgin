@@ -2,6 +2,31 @@
 
 All notable changes to the Pidgin Compiler project will be documented in this file.
 
+## [0.2.7] - 2026-12-15
+
+### Added
+- **Closures**: functions declared inside functions keep the enclosing variables alive (e.g. counters, adders)
+- **`for (x in items)`** over array elements, string characters and object keys (sorted), with `break`/`continue`
+- **`try { ... } catch (e) { ... }`** and **`throw value;`**; `e` is the error message
+- **Standard library modules** `math` (`PI`, `E`, `abs`, `min`, `max`, `clamp`, `sqrt`, `pow`, `floor`, `ceil`, `round`, `sum`, `average`, `isEven`, `isOdd`, `gcd`, `factorial`) and `strings` (`repeat`, `padLeft`, `padRight`, `reverse`, `capitalize`, `isBlank`, `join`, `words`)
+- `pidgin --types` shows parameter names (`isMatch: fn(pattern: String, text: String) -> Boolean`), so editor hovers show them
+- VS Code extension 0.0.15: `try`/`catch`/`throw`/`in` keywords, hover docs and completions; `for-in` and `try/catch` snippets
+
+### Changed
+- **Arrays and objects are shared references.** Assigning or passing one shares it: changes through any variable (or inside a function) are visible through all of them. `slice`, `keys`, `values` and `JSON_parse` still produce new arrays/objects; `==` still compares contents
+- **Methods can change `this`** (`this.x += 1` / `this.set(...)` persist), `init` may omit `return this`, and a subclass without its own `init` now runs its parent's
+- **Lexical scoping**: a function sees the variables of the scope it was declared in (and globals), no longer its caller's local variables
+- `try`, `catch` and `throw` are reserved words
+- `pidgin update` / `pidgin install` no longer leave a `pidgin.backup` behind, download and unpack without `curl`/`unzip` (so they work on Windows), and remove leftovers from older updates
+- Minimum Rust version is now 1.89 (the previous 1.70 setting was already out of date)
+
+### Fixed
+- `a[-1]` (and fractional indexes) returned the first element; they are now errors
+- Nested functions and function values stored in local variables (`let f = square; f(2)`) could not be called inside functions
+- The type checker accepts calls to functions, and uses of variables, declared later in the file from inside function bodies (top-level uses before the declaration are still errors, as at runtime); functions can be used as values; `array<T>` parameters accept `push`/`pop`/...; and it now reports changes to variables holding a fixed `[...]` array
+- `JSON_length` counted bytes instead of characters for strings
+- README and language reference examples that no longer parsed or gave wrong results (every example is now checked against the interpreter)
+
 ## [0.2.6] - 2026-12-15
 
 ### Added

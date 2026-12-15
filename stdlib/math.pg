@@ -1,0 +1,120 @@
+/** Mathematical constants and helpers. Import with: get { sqrt, PI } from math; */
+
+/** The ratio of a circle's circumference to its diameter. */
+pub let PI = 3.141592653589793;
+/** Euler's number. */
+pub let E = 2.718281828459045;
+
+/** The absolute value of `x`. */
+pub function abs(x: Float) {
+    if (x < 0) {
+        return -x;
+    }
+    return x;
+}
+
+/** The larger of `a` and `b`. */
+pub function max(a: Float, b: Float) {
+    if (a > b) {
+        return a;
+    }
+    return b;
+}
+
+/** The smaller of `a` and `b`. */
+pub function min(a: Float, b: Float) {
+    if (a < b) {
+        return a;
+    }
+    return b;
+}
+
+/** `x` limited to the range `low`..`high`. */
+pub function clamp(x: Float, low: Float, high: Float) {
+    if (x < low) {
+        return low;
+    }
+    if (x > high) {
+        return high;
+    }
+    return x;
+}
+
+/** The square root of `x`; throws for negative numbers. */
+pub function sqrt(x: Float) {
+    if (x < 0) {
+        throw "sqrt of a negative number: " + x;
+    }
+    return x ** 0.5;
+}
+
+/** `base` raised to the power `exponent`. */
+pub function pow(base: Float, exponent: Float) {
+    return base ** exponent;
+}
+
+/** `x` rounded down to a whole number. */
+pub function floor(x: Float) {
+    return x.floor();
+}
+
+/** `x` rounded up to a whole number. */
+pub function ceil(x: Float) {
+    return x.ceil();
+}
+
+/** `x` rounded to the nearest whole number. */
+pub function round(x: Float) {
+    return x.round();
+}
+
+/** The sum of the numbers in `values`. */
+pub function sum(values: array<float>) {
+    let total = 0;
+    for (value in values) {
+        total += value;
+    }
+    return total;
+}
+
+/** The average of the numbers in `values`; throws for an empty array. */
+pub function average(values: array<float>) {
+    if (values.length() == 0) {
+        throw "average of an empty array";
+    }
+    return sum(values) / values.length();
+}
+
+/** Whether `n` is even. */
+pub function isEven(n: Integer) {
+    return n % 2 == 0;
+}
+
+/** Whether `n` is odd. */
+pub function isOdd(n: Integer) {
+    return n % 2 != 0;
+}
+
+/** The greatest common divisor of `a` and `b`. */
+pub function gcd(a: Integer, b: Integer) {
+    let x = abs(a);
+    let y = abs(b);
+    while (y != 0) {
+        let rest = x % y;
+        x = y;
+        y = rest;
+    }
+    return x;
+}
+
+/** `n!` = 1 × 2 × … × n; throws for negative numbers. */
+pub function factorial(n: Integer) {
+    if (n < 0) {
+        throw "factorial of a negative number: " + n;
+    }
+    let result = 1;
+    for (let i = 2; i <= n; i++) {
+        result *= i;
+    }
+    return result;
+}

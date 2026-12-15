@@ -499,6 +499,9 @@ impl Lexer {
                     "for" => Token::For,           // for keyword
                     "break" => Token::Break,       // break keyword
                     "continue" => Token::Continue, // continue keyword
+                    "try" => Token::Try,           // try keyword
+                    "catch" => Token::Catch,       // catch keyword
+                    "throw" => Token::Throw,       // throw keyword
                     "print" => Token::Print,       // print keyword
                     "function" => Token::Function, // function keyword
                     "class" => Token::Class,       // class keyword

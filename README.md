@@ -42,17 +42,21 @@ sudo ./install.sh
 - **Logical operators**: `&&`, `||` (short-circuiting) and `!`
 - **Increment/decrement**: `x++`, `++x`, `x--`, `--x` (update the variable)
 - **Conditionals**: `if`, `else`
-- **Loops**: `while`, `for`, with `break` and `continue`
+- **Loops**: `while`, `for`, `for (x in list)` (arrays, strings, object keys), with `break` and `continue`
 - **Element and field assignment**: `list[i] = x`, `obj.name = x`, and reading `obj.name`
 - **String concatenation**: `"Hello " + "World"`
 - **Comments**: `// line comment`, `# line comment`, `/* block */`, `/** block **/`
 - **Print statements**: `print "Hello, World!";`
-- **Functions**: User-defined functions with parameters and return values
+- **Functions**: Typed parameters (`name: String`, optional `x?: Integer`, generics `<T>`), return values, recursion, and nested functions
+- **Closures**: Inner functions keep their enclosing function's variables alive
+- **Error handling**: `try { ... } catch (e) { ... }` and `throw "message";`
+- **Classes**: `class`, `extends`, `new`, `this`, `super`; methods can change `this`
 
 ### Advanced Data Types
 - **Fixed Arrays**: `[1, 2, 3, 4, 5]` - Immutable arrays with fixed size
 - **Dynamic Arrays**: `{1, 2, 3}` - Mutable arrays that can grow/shrink
 - **Objects**: `Object()` - Key-value storage containers
+- Arrays and objects are **shared references**: assigning or passing one shares it, so changes are visible through every variable that refers to it (`==` still compares contents)
 - **Dates**: `Date()` - Date and time manipulation
 - **Booleans**: `true`, `false`
 - **Nil**: `nil` - Represents absence of value
@@ -74,7 +78,7 @@ dynamic = dynamic.clear();         // Remove all elements
 ### String Methods
 ```pidgin
 let text = "Hello World";
-let replaced = text.replaceChar(World -> Pidgin);
+let replaced = text.replaceChar("World", "Pidgin");
 // Result: "Hello Pidgin"
 ```
 
@@ -127,15 +131,35 @@ let port = getEnv("PORT", "3000");
 Set `PIDGIN_NO_DOTENV=1` to skip loading `.env` files.
 
 ### Module System
+Only names declared with `pub` can be imported. `examples/math.pg`:
 ```pidgin
-// Import single function
-GET Add from math.pg;
+pub function Beta(x: Integer, y: Integer) {
+    return x + y;
+}
+pub let C = 42;
+```
 
-// Import multiple functions
-GET {Add, Multiply, Divide} from math.pg;
+```pidgin
+// Import several names (or one: `get Beta from math.pg;`)
+get { Beta, C } from math.pg;
 
-// Use imported functions
-let result = Add(5, 3);
+let result = Beta(5, C);
+```
+
+The standard library is built in and can be imported from anywhere (a `.pg` file of the
+same name next to your script takes precedence):
+
+| Module | Functions |
+|---|---|
+| `math` | `PI`, `E`, `abs`, `min`, `max`, `clamp`, `sqrt`, `pow`, `floor`, `ceil`, `round`, `sum`, `average`, `isEven`, `isOdd`, `gcd`, `factorial` |
+| `strings` | `repeat`, `padLeft`, `padRight`, `reverse`, `capitalize`, `isBlank`, `join`, `words` |
+| `regex` | `isMatch`, `findAll`, `replace` |
+| `http` | `fetch`, `status`, `getJson` |
+
+```pidgin
+get { sqrt, PI } from math;
+get { padLeft } from strings;
+printLn padLeft("" + sqrt(16), 4, "0");   // 0004
 ```
 
 ## Language Grammar
@@ -266,14 +290,14 @@ print "Components: {}/{}/{}", year, month, day;
 ### String Manipulation
 ```pidgin
 let message = "Hello World";
-let updated = message.replaceChar(World -> Pidgin);
+let updated = message.replaceChar("World", "Pidgin");
 print "Original: {}", message;
 print "Updated: {}", updated;
 ```
 
 ### Functions
 ```pidgin
-function factorial(n) {
+function factorial(n: Integer) {
     if (n <= 1) {
         return 1;
     } else {
@@ -287,10 +311,31 @@ print "5! = {}", result;
 
 ### Module Import
 ```pidgin
-// math.pg contains: function Add(a, b) { return a + b; }
-GET Add from math.pg;
-let sum = Add(10, 20);
+// math.pg contains: pub function Beta(x: Integer, y: Integer) { return x + y; }
+get Beta from math.pg;
+let sum = Beta(10, 20);
 print "Sum: {}", sum;
+```
+
+### Closures and Error Handling
+```pidgin
+function makeCounter() {
+    let count = 0;
+    function next() {
+        count += 1;
+        return count;
+    }
+    return next;
+}
+let counter = makeCounter();
+counter();
+printLn "{}", counter();   // 2
+
+try {
+    let data = JSON_parse(`{not json`);
+} catch (e) {
+    printLn "Invalid JSON: {}", e;
+}
 ```
 
 ### Fibonacci Sequence
@@ -325,17 +370,15 @@ if (x > 10) {
 
 ## Testing
 
-### Comprehensive Test Suite
 ```bash
-# Run comprehensive tests
-cargo run examples/comprehensive_test.pg
+# Everything: Rust unit tests, every tests/*.pg (with and without type checking) and every example
+cargo test
 
-# Run performance tests
-cargo run examples/performance_test.pg
+# Only the .pg suite (add RUN_PG_TESTS_TYPECHECK=1 to type-check each file first)
+./scripts/run_pg_tests.sh
 
-# Run specific feature tests
-cargo run examples/array_test.pg
-cargo run examples/test_new_features.pg
+# A single test
+cargo run tests/comprehensive_test.pg
 ```
 
 ## Architecture
@@ -368,8 +411,7 @@ cargo test
 
 # Run examples
 cargo run examples/hello.pg
-cargo run examples/comprehensive_test.pg
-cargo run examples/performance_test.pg
+cargo run examples/oop_demo.pg
 ```
 
 ## Distribution
@@ -413,12 +455,8 @@ Additional maintainer-oriented notes live under [`docs/`](docs/) (release setup,
 
 ## Future Enhancements
 
-- **Standard Library**: Built-in functions for common operations
-- **File I/O**: Reading and writing files
-- **Error Recovery**: Better error handling and recovery
 - **Code Generation**: Compile to bytecode or native code
-- **Type System**: Static type checking
-- **Packages**: Advanced module and package management
+- **Packages**: Third-party modules and package management
 - **Concurrency**: Support for parallel execution
 - **Web Assembly**: Compile to WASM for web deployment
 

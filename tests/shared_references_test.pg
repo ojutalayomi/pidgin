@@ -1,0 +1,75 @@
+// Arrays and objects are shared references: assigning or passing one shares it.
+
+// --- arrays ---
+let a = {1, 2};
+let b = a;
+b.push(3);
+b[0] = 9;
+if (a.length() != 3 || a[0] != 9) { __assert_fail(); }
+
+function addTo(list: array<int>) { list.push(99); }
+let xs = {1};
+addTo(xs);
+if (xs.length() != 2 || xs[1] != 99) { __assert_fail(); }
+
+// reassigning a parameter only changes the local name
+function replace(list: array<int>) { list = {0, 0, 0}; }
+replace(xs);
+if (xs.length() != 2) { __assert_fail(); }
+
+// slice makes a copy
+let original = {1, 2, 3};
+let part = original.slice(0, 2);
+part.push(7);
+if (original.length() != 3) { __assert_fail(); }
+
+// --- objects ---
+let o = Object("n", 1);
+let alias = o;
+alias.n = 5;
+if (o.n != 5) { __assert_fail(); }
+
+// == compares contents, not identity
+if (!({1, 2} == {1, 2})) { __assert_fail(); }
+if ({1} == {2}) { __assert_fail(); }
+
+// --- methods can change `this` ---
+class Counter {
+    function init(start: Integer) {
+        this.count = start;
+    }
+    function increment() {
+        this.count += 1;
+    }
+    function add(n: Integer) {
+        this.set("count", this.count + n);
+    }
+}
+let c = new Counter(10);
+c.increment();
+c.increment();
+c.add(5);
+if (c.count != 17) { __assert_fail(); }
+
+let other = new Counter(0);          // instances are independent
+if (other.count != 0) { __assert_fail(); }
+
+// inherited init runs for a subclass without its own init
+class Labeled extends Counter {
+    function label() { return "count=" + this.count; }
+}
+let l = new Labeled(3);
+if (l.label() != "count=3") { __assert_fail(); }
+
+// --- objects that contain themselves don't crash printing or JSON ---
+let node = Object("name", "loop");
+node.self = node;
+let text = JSON_stringify(node);
+if (node.self.self.name != "loop") { __assert_fail(); }
+
+// fixed arrays stay fixed: reverse returns a copy
+let fixed = [1, 2, 3];
+let reversed = fixed.reverse();
+if (fixed[0] != 1 || reversed[0] != 3) { __assert_fail(); }
+
+printLn "Shared references test completed!";

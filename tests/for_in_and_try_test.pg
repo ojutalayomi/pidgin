@@ -1,0 +1,67 @@
+// for (x in ...) and try / catch / throw.
+
+let total = 0;
+for (n in {1, 2, 3}) { total += n; }
+if (total != 6) { __assert_fail(); }
+
+let letters = "";
+for (let ch in "abc") { letters = ch + letters; }
+if (letters != "cba") { __assert_fail(); }
+
+let config = Object("b", 2, "a", 1);
+let keys = "";
+for (key in config) { keys += key; }          // keys in sorted order
+if (keys != "ab") { __assert_fail(); }
+
+let seen = 0;
+for (n in {1, 2, 3, 4, 5}) {
+    if (n == 2) { continue; }
+    if (n == 4) { break; }
+    seen += n;                                 // 1 + 3
+}
+if (seen != 4) { __assert_fail(); }
+
+let grow = {1, 2};
+for (x in grow) { grow.push(x * 10); }        // loops over a snapshot
+if (grow.length() != 4) { __assert_fail(); }
+
+// --- try / catch / throw ---
+let caught = "";
+try {
+    let missing = {1}[5];
+} catch (e) {
+    caught = e;
+}
+if (caught != "Index 5 out of bounds for array of length 1") { __assert_fail(); }
+
+function requirePositive(n: Integer) {
+    if (n < 0) { throw "negative: " + n; }
+    return n;
+}
+let message = "";
+try {
+    requirePositive(-3);
+} catch (err) {
+    message = err;
+}
+if (message != "negative: -3") { __assert_fail(); }
+
+let parsed = nil;
+try {
+    parsed = JSON_parse(`{"ok": true}`);
+} catch (e) {
+    __assert_fail();                           // valid JSON: no error
+}
+if (parsed.ok != true) { __assert_fail(); }
+
+function safeDivide(a: Integer, b: Integer) {
+    try {
+        if (b == 0) { throw "division by zero"; }
+        return a / b;
+    } catch (e) {
+        return 0;
+    }
+}
+if (safeDivide(10, 2) != 5 || safeDivide(1, 0) != 0) { __assert_fail(); }
+
+printLn "for-in and try test completed!";

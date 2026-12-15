@@ -34,6 +34,9 @@ pub enum Token {
     For,      // 'for' keyword token
     Break,    // 'break' keyword
     Continue, // 'continue' keyword
+    Try,      // 'try' keyword
+    Catch,    // 'catch' keyword
+    Throw,    // 'throw' keyword
     Print,    // 'print' keyword token
     PrintLn,  // 'printLn' keyword token
     PrintErr, // 'printErr' keyword token

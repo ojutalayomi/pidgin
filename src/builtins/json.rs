@@ -108,7 +108,7 @@ fn json_has_key(args: Vec<Value>) -> ResultValue {
     };
 
     match obj {
-        Value::Object(map) => Ok(Value::Boolean(map.contains_key(key))),
+        Value::Object(map) => Ok(Value::Boolean(map.borrow().contains_key(key))),
         _ => Err("JSON_has_key expects first argument to be an object".to_string()),
     }
 }
@@ -125,10 +125,7 @@ fn json_get(args: Vec<Value>) -> ResultValue {
     };
 
     match obj {
-        Value::Object(map) => match map.get(key) {
-            Some(value) => Ok(value.clone()),
-            None => Ok(Value::Nil),
-        },
+        Value::Object(map) => Ok(map.borrow().get(key).cloned().unwrap_or(Value::Nil)),
         _ => Err("JSON_get expects first argument to be an object".to_string()),
     }
 }
@@ -137,8 +134,12 @@ fn json_keys(args: Vec<Value>) -> ResultValue {
     if let Some(obj) = args.first() {
         match obj {
             Value::Object(map) => {
-                let keys: Vec<Value> = map.keys().map(|k| Value::String(k.clone())).collect();
-                Ok(Value::FixedArray(keys))
+                let keys: Vec<Value> = map
+                    .borrow()
+                    .keys()
+                    .map(|k| Value::String(k.clone()))
+                    .collect();
+                Ok(Value::fixed_array(keys))
             }
             _ => Err("JSON_keys expects an object".to_string()),
         }
@@ -151,8 +152,8 @@ fn json_values(args: Vec<Value>) -> ResultValue {
     if let Some(obj) = args.first() {
         match obj {
             Value::Object(map) => {
-                let values: Vec<Value> = map.values().cloned().collect();
-                Ok(Value::FixedArray(values))
+                let values: Vec<Value> = map.borrow().values().cloned().collect();
+                Ok(Value::fixed_array(values))
             }
             _ => Err("JSON_values expects an object".to_string()),
         }
@@ -164,10 +165,12 @@ fn json_values(args: Vec<Value>) -> ResultValue {
 fn json_length(args: Vec<Value>) -> ResultValue {
     if let Some(val) = args.first() {
         match val {
-            Value::Object(map) => Ok(Value::Number(map.len() as f64)),
-            Value::FixedArray(arr) => Ok(Value::Number(arr.len() as f64)),
-            Value::DynamicArray(arr) => Ok(Value::Number(arr.len() as f64)),
-            Value::String(s) => Ok(Value::Number(s.len() as f64)),
+            Value::Object(map) => Ok(Value::Number(map.borrow().len() as f64)),
+            Value::FixedArray(arr) | Value::DynamicArray(arr) => {
+                Ok(Value::Number(arr.borrow().len() as f64))
+            }
+            // Characters, not bytes (like "...".length())
+            Value::String(s) => Ok(Value::Number(s.chars().count() as f64)),
             _ => Err("JSON_length expects an object, array, or string".to_string()),
         }
     } else {
@@ -185,7 +188,7 @@ fn json_type(args: Vec<Value>) -> ResultValue {
             Value::FixedArray(_) => "array",
             Value::DynamicArray(_) => "array",
             Value::Object(_) => "object",
-            Value::Function(_, _) => "function",
+            Value::Function(..) => "function",
             Value::NativeFunction(_) => "native",
             Value::Date(_) => "date",
             Value::Class { .. } => "class",

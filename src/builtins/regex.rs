@@ -43,7 +43,7 @@ fn regex_find_all(args: Vec<Value>) -> ResultValue {
         .find_iter(text)
         .map(|m| Value::String(m.as_str().to_string()))
         .collect();
-    Ok(Value::FixedArray(matches))
+    Ok(Value::fixed_array(matches))
 }
 
 fn regex_replace(args: Vec<Value>) -> ResultValue {

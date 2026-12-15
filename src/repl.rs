@@ -420,6 +420,6 @@ mod tests {
         assert_eq!(type_name(&Value::Number(3.5)), "Float");
         assert_eq!(type_name(&Value::String("x".into())), "String");
         assert_eq!(type_name(&Value::Nil), "Nil");
-        assert_eq!(type_name(&Value::DynamicArray(vec![])), "DynamicArray");
+        assert_eq!(type_name(&Value::array(vec![])), "DynamicArray");
     }
 }

@@ -6,6 +6,7 @@ const RELEASES_PAGE: &str = "https://github.com/ojutalayomi/pidgin/releases";
 
 // Update the compiler to the latest version
 pub fn update_compiler() -> Result<(), String> {
+    remove_leftover_binaries();
     println!("Pidgin Compiler Update");
     println!("=====================");
 
@@ -97,6 +98,7 @@ pub fn list_versions() -> Result<(), String> {
 
 /// `pidgin install <version>`: install a specific release (newer or older than the current one).
 pub fn install_version(requested: &str) -> Result<(), String> {
+    remove_leftover_binaries();
     let platform = detect_platform()?;
     let tag = normalize_tag(requested)
         .ok_or_else(|| format!("'{requested}' is not a version (expected e.g. 0.2.1 or v0.2.1)"))?;
@@ -172,18 +174,37 @@ fn parse_version(text: &str) -> Option<(u64, u64, u64)> {
     parts.next().is_none().then_some(version)
 }
 
+/// HTTP client for GitHub (built in, so updating needs no curl/unzip, including on Windows).
+fn http_client() -> Result<reqwest::blocking::Client, String> {
+    reqwest::blocking::Client::builder()
+        // GitHub's API rejects requests without a User-Agent.
+        .user_agent(concat!("pidgin/", env!("CARGO_PKG_VERSION")))
+        .timeout(std::time::Duration::from_secs(120))
+        .build()
+        .map_err(|e| format!("Failed to start HTTP client: {e}"))
+}
+
+/// GET `url` and return the body, failing on HTTP errors (404, rate limiting, ...).
+fn http_get(url: &str, accept: &str) -> Result<Vec<u8>, String> {
+    let response = http_client()?
+        .get(url)
+        .header("Accept", accept)
+        .send()
+        .map_err(|e| format!("request to {url} failed: {e}"))?;
+    let status = response.status();
+    if !status.is_success() {
+        return Err(format!("request to {url} failed: HTTP {status}"));
+    }
+    response
+        .bytes()
+        .map(|b| b.to_vec())
+        .map_err(|e| format!("failed to read response from {url}: {e}"))
+}
+
 /// GET a GitHub API URL and parse the JSON body.
 fn github_json(url: &str) -> Result<serde_json::Value, String> {
-    // -f: fail on HTTP errors (404, rate limiting) instead of returning the error body.
-    let output = Command::new("curl")
-        .args(["-fsSL", "-H", "Accept: application/vnd.github+json", url])
-        .output()
-        .map_err(|e| format!("Failed to execute curl: {e}"))?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("request to GitHub failed: {}", stderr.trim()));
-    }
-    serde_json::from_slice(&output.stdout).map_err(|e| format!("Invalid response from GitHub: {e}"))
+    let body = http_get(url, "application/vnd.github+json")?;
+    serde_json::from_slice(&body).map_err(|e| format!("Invalid response from GitHub: {e}"))
 }
 
 // Get the latest release tag from GitHub
@@ -243,57 +264,63 @@ impl Drop for TempDir {
     }
 }
 
+fn executable_name() -> &'static str {
+    if cfg!(windows) {
+        "pidgin.exe"
+    } else {
+        "pidgin"
+    }
+}
+
+/// Extract `pidgin-<platform>/<executable>` from a release zip. Only that one entry is
+/// read, into memory, so the archive's other paths are never written anywhere.
+fn extract_executable(zip_bytes: &[u8], platform: &str) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    let wanted = format!("pidgin-{platform}/{}", executable_name());
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(zip_bytes))
+        .map_err(|e| format!("Downloaded file is not a valid zip archive: {e}"))?;
+    for i in 0..archive.len() {
+        let mut entry = archive
+            .by_index(i)
+            .map_err(|e| format!("Failed to read the release archive: {e}"))?;
+        // Archives made on Windows may use `\` as the separator.
+        let Ok(name) = entry.name() else {
+            continue; // undecodable name: not the entry we want
+        };
+        if name.replace('\\', "/") == wanted {
+            let mut bytes = Vec::with_capacity(entry.size() as usize);
+            entry
+                .read_to_end(&mut bytes)
+                .map_err(|e| format!("Failed to extract {wanted}: {e}"))?;
+            return Ok(bytes);
+        }
+    }
+    Err(format!("{wanted} not found in the downloaded release"))
+}
+
 // Download, verify and install the update
 fn download_and_install_update(version: &str, platform: &str) -> Result<(), String> {
     let download_url = format!(
         "https://github.com/ojutalayomi/pidgin/releases/download/{version}/pidgin-{platform}.zip"
     );
+    println!("Downloading from: {download_url}");
+    let zip_bytes = http_get(&download_url, "application/octet-stream").map_err(|e| {
+        format!("Failed to download update (no {platform} build for {version}?): {e}")
+    })?;
+    println!(
+        "Downloaded {:.1} MB. Extracting update...",
+        zip_bytes.len() as f64 / 1_048_576.0
+    );
+    let executable = extract_executable(&zip_bytes, platform)?;
 
     let temp_dir =
         TempDir(std::env::temp_dir().join(format!("pidgin-update-{}", std::process::id())));
     let _ = std::fs::remove_dir_all(&temp_dir.0);
     std::fs::create_dir_all(&temp_dir.0)
         .map_err(|e| format!("Failed to create temp directory: {e}"))?;
-    let zip_path = temp_dir.0.join("pidgin.zip");
-
-    println!("Downloading from: {download_url}");
-    let status = Command::new("curl")
-        .args(["-fL", "--progress-bar", "-o"])
-        .arg(&zip_path)
-        .arg(&download_url)
-        .status()
-        .map_err(|e| format!("Failed to execute curl: {e}"))?;
-    if !status.success() {
-        return Err(format!(
-            "Failed to download update (no {platform} build for {version}?)"
-        ));
-    }
-
-    println!("Extracting update...");
-    let status = Command::new("unzip")
-        .arg("-q")
-        .arg("-o")
-        .arg(&zip_path)
-        .arg("-d")
-        .arg(&temp_dir.0)
-        .status()
-        .map_err(|e| format!("Failed to execute unzip: {e}"))?;
-    if !status.success() {
-        return Err("Failed to extract update".to_string());
-    }
-
-    let executable_name = if cfg!(target_os = "windows") {
-        "pidgin.exe"
-    } else {
-        "pidgin"
-    };
-    let new_executable = temp_dir
-        .0
-        .join(format!("pidgin-{platform}"))
-        .join(executable_name);
-    if !new_executable.exists() {
-        return Err("Executable not found in downloaded release".to_string());
-    }
+    let new_executable = temp_dir.0.join(executable_name());
+    std::fs::write(&new_executable, executable)
+        .map_err(|e| format!("Failed to write the downloaded executable: {e}"))?;
     make_executable(&new_executable)?;
 
     // Refuse to install a binary that is not the version it was released as; otherwise
@@ -304,6 +331,15 @@ fn download_and_install_update(version: &str, platform: &str) -> Result<(), Stri
         .and_then(std::fs::canonicalize) // replace the real file, not a symlink to it
         .map_err(|e| format!("Failed to get current executable path: {e}"))?;
     install_executable(&new_executable, &current_exe)
+}
+
+/// Delete a previous Windows update's `pidgin.old` (a running .exe cannot be deleted, so
+/// the update that replaced it leaves it behind) and any `.backup` from older updaters.
+pub fn remove_leftover_binaries() {
+    if let Ok(exe) = std::env::current_exe().and_then(std::fs::canonicalize) {
+        let _ = std::fs::remove_file(exe.with_extension("old"));
+        let _ = std::fs::remove_file(exe.with_extension("backup"));
+    }
 }
 
 /// Run the downloaded binary's `--version` and check it reports `expected_tag`.
@@ -345,14 +381,15 @@ fn make_executable(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Replace `current_exe` with `new_exe`, keeping the old binary as `<name>.backup`.
+/// Replace `current_exe` with `new_exe` (already verified), leaving no backup behind.
 ///
 /// The new binary is staged next to the current one and then renamed into place, so the
 /// running executable is never overwritten in place (which can crash it, and on macOS
 /// invalidates its code signature) and an interrupted update never leaves a partial file.
+/// Windows cannot replace a running .exe, so there the old one is renamed to `.old` and
+/// removed by the next update.
 fn install_executable(new_exe: &Path, current_exe: &Path) -> Result<(), String> {
     let staged = current_exe.with_extension("new");
-    let backup = current_exe.with_extension("backup");
 
     std::fs::copy(new_exe, &staged).map_err(|e| {
         format!(
@@ -363,11 +400,15 @@ fn install_executable(new_exe: &Path, current_exe: &Path) -> Result<(), String> 
     make_executable(&staged)?;
 
     let result = if cfg!(windows) {
-        // Windows cannot replace a running executable, but it can rename it.
-        let _ = std::fs::remove_file(&backup);
-        std::fs::rename(current_exe, &backup).and_then(|_| std::fs::rename(&staged, current_exe))
+        let old = current_exe.with_extension("old");
+        let _ = std::fs::remove_file(&old);
+        std::fs::rename(current_exe, &old).and_then(|_| {
+            std::fs::rename(&staged, current_exe).inspect_err(|_| {
+                let _ = std::fs::rename(&old, current_exe); // put the old one back
+            })
+        })
     } else {
-        std::fs::copy(current_exe, &backup).and_then(|_| std::fs::rename(&staged, current_exe))
+        std::fs::rename(&staged, current_exe)
     };
 
     result.map_err(|e| {
@@ -378,10 +419,44 @@ fn install_executable(new_exe: &Path, current_exe: &Path) -> Result<(), String> 
 
 #[cfg(test)]
 mod tests {
-    use super::{install_executable, normalize_tag, parse_releases, parse_version};
+    use super::{
+        executable_name, extract_executable, install_executable, normalize_tag, parse_releases,
+        parse_version,
+    };
+
+    fn make_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
+        use std::io::Write;
+        let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for (name, data) in entries {
+            writer
+                .start_file(*name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            writer.write_all(data).unwrap();
+        }
+        writer.finish().unwrap().into_inner()
+    }
 
     #[test]
-    fn install_replaces_binary_and_keeps_backup() {
+    fn extracts_only_the_executable_from_a_release_zip() {
+        let exe = executable_name();
+        let zip = make_zip(&[
+            ("pidgin-linux-x86_64/README.md", b"readme"),
+            (&format!("pidgin-linux-x86_64/{exe}"), b"binary bytes"),
+            ("../../evil", b"never written"),
+        ]);
+        assert_eq!(
+            extract_executable(&zip, "linux-x86_64").unwrap(),
+            b"binary bytes"
+        );
+        // Windows-made archives may use backslashes
+        let zip = make_zip(&[(&format!("pidgin-windows-x86_64\\{exe}"), b"win")]);
+        assert_eq!(extract_executable(&zip, "windows-x86_64").unwrap(), b"win");
+        assert!(extract_executable(&zip, "linux-x86_64").is_err());
+        assert!(extract_executable(b"not a zip", "linux-x86_64").is_err());
+    }
+
+    #[test]
+    fn install_replaces_binary_without_leaving_a_backup() {
         let dir = std::env::temp_dir().join(format!("pidgin-install-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -393,9 +468,9 @@ mod tests {
         install_executable(&downloaded, &current).unwrap();
 
         assert_eq!(std::fs::read_to_string(&current).unwrap(), "new binary");
-        assert_eq!(
-            std::fs::read_to_string(current.with_extension("backup")).unwrap(),
-            "old binary"
+        assert!(
+            !current.with_extension("backup").exists(),
+            "backup left behind"
         );
         assert!(
             !current.with_extension("new").exists(),
