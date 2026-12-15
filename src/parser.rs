@@ -614,7 +614,7 @@ impl Parser {
 
     // Parse an assignment expression
     fn assignment(&mut self) -> Result<Expr, String> {
-        let expr = self.equality()?; // Parse equality expression
+        let expr = self.logic_or()?; // Parse a logical-or expression
         if self.match_token(&Token::Assign) {
             // Check for assignment
             let _equals = self.previous(); // Get the '=' token
@@ -650,6 +650,40 @@ impl Parser {
             });
         }
         Ok(expr) // Return the parsed expression
+    }
+
+    // Parse a logical-or expression (||); binds looser than &&
+    fn logic_or(&mut self) -> Result<Expr, String> {
+        let mut expr = self.logic_and()?;
+        while self.match_token(&Token::PipePipe) {
+            let operator_token = self.previous();
+            let right = self.logic_and()?;
+            expr = Expr::Binary {
+                left: Box::new(expr),
+                operator: BinaryOp::Or,
+                right: Box::new(right),
+                line: operator_token.line,
+                column: operator_token.column,
+            };
+        }
+        Ok(expr)
+    }
+
+    // Parse a logical-and expression (&&); binds looser than ==, !=
+    fn logic_and(&mut self) -> Result<Expr, String> {
+        let mut expr = self.equality()?;
+        while self.match_token(&Token::DoubleAmpersand) {
+            let operator_token = self.previous();
+            let right = self.equality()?;
+            expr = Expr::Binary {
+                left: Box::new(expr),
+                operator: BinaryOp::And,
+                right: Box::new(right),
+                line: operator_token.line,
+                column: operator_token.column,
+            };
+        }
+        Ok(expr)
     }
 
     // Parse an equality expression (==, !=)

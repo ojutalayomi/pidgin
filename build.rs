@@ -1,5 +1,9 @@
-//! Stamps the build time into the binary as `PIDGIN_BUILD_DATE` (shown by `pidgin --version`).
+//! Build script:
+//! - stamps the build time into the binary as `PIDGIN_BUILD_DATE` (shown by `pidgin --version`);
+//! - embeds every `stdlib/*.pg` file (generated `$OUT_DIR/stdlib_modules.rs`) so standard
+//!   library imports work wherever pidgin is installed.
 
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 fn main() {
@@ -18,6 +22,39 @@ fn main() {
     // Restamp whenever the sources change.
     println!("cargo:rerun-if-changed=src");
     println!("cargo:rerun-if-changed=Cargo.toml");
+
+    embed_stdlib();
+}
+
+/// Write `STDLIB_MODULES: &[(&str, &str)]` = (file name, source) for each `stdlib/*.pg`.
+fn embed_stdlib() {
+    println!("cargo:rerun-if-changed=stdlib");
+    let manifest_dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
+    let stdlib_dir = manifest_dir.join("stdlib");
+
+    let mut files: Vec<PathBuf> = std::fs::read_dir(&stdlib_dir)
+        .map(|entries| {
+            entries
+                .filter_map(|entry| entry.ok().map(|e| e.path()))
+                .filter(|path| path.extension().is_some_and(|ext| ext == "pg"))
+                .collect()
+        })
+        .unwrap_or_default();
+    files.sort();
+
+    let mut code = String::from("pub static STDLIB_MODULES: &[(&str, &str)] = &[\n");
+    for path in &files {
+        println!("cargo:rerun-if-changed={}", path.display());
+        let name = path.file_name().unwrap().to_string_lossy();
+        code.push_str(&format!(
+            "    ({name:?}, include_str!({:?})),\n",
+            path.display().to_string()
+        ));
+    }
+    code.push_str("];\n");
+
+    let out = Path::new(&std::env::var("OUT_DIR").unwrap()).join("stdlib_modules.rs");
+    std::fs::write(out, code).expect("failed to write stdlib_modules.rs");
 }
 
 /// Days since 1970-01-01 to (year, month, day), from Howard Hinnant's `civil_from_days`.

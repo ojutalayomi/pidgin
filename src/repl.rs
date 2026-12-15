@@ -303,21 +303,9 @@ fn display_value(value: &Value) -> String {
     }
 }
 
-/// Runtime type name of a value, matching the type-annotation names where possible.
+/// Runtime type name of a value (see `Value::type_name`).
 pub fn type_name(value: &Value) -> &'static str {
-    match value {
-        Value::Number(n) if n.fract() == 0.0 => "Integer",
-        Value::Number(_) => "Float",
-        Value::String(_) => "String",
-        Value::Boolean(_) => "Boolean",
-        Value::FixedArray(_) => "Array",
-        Value::DynamicArray(_) => "DynamicArray",
-        Value::Object(_) => "Object",
-        Value::Class { .. } => "Class",
-        Value::Date(_) => "Date",
-        Value::Nil => "Nil",
-        Value::Function(..) | Value::NativeFunction(_) => "Function",
-    }
+    value.type_name()
 }
 
 /// True when the input cannot be complete yet: an unclosed `(`, `[` or `{`, an open

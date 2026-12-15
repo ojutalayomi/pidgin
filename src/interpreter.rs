@@ -121,9 +121,13 @@ impl Value {
         match self {
             Value::Nil => serde_json::Value::Null,
             Value::Boolean(b) => serde_json::Value::Bool(*b),
-            Value::Number(n) => serde_json::Value::Number(
-                serde_json::Number::from_f64(*n).unwrap_or(serde_json::Number::from(0)),
-            ),
+            // Whole numbers as integers (1, not 1.0); NaN/infinity have no JSON form.
+            Value::Number(n) if n.fract() == 0.0 && n.abs() < 9_007_199_254_740_992.0 => {
+                serde_json::Value::Number(serde_json::Number::from(*n as i64))
+            }
+            Value::Number(n) => serde_json::Number::from_f64(*n)
+                .map(serde_json::Value::Number)
+                .unwrap_or(serde_json::Value::Null),
             Value::String(s) => serde_json::Value::String(s.clone()),
             Value::FixedArray(arr) | Value::DynamicArray(arr) => {
                 let json_arr: Vec<serde_json::Value> = arr.iter().map(|v| v.to_json()).collect();
@@ -165,6 +169,23 @@ impl Value {
     }
 
     // Check if the value is truthy (for conditionals)
+    /// Runtime type name, matching the type-annotation names where possible.
+    pub fn type_name(&self) -> &'static str {
+        match self {
+            Value::Number(n) if n.fract() == 0.0 => "Integer",
+            Value::Number(_) => "Float",
+            Value::String(_) => "String",
+            Value::Boolean(_) => "Boolean",
+            Value::FixedArray(_) => "Array",
+            Value::DynamicArray(_) => "DynamicArray",
+            Value::Object(_) => "Object",
+            Value::Class { .. } => "Class",
+            Value::Date(_) => "Date",
+            Value::Nil => "Nil",
+            Value::Function(..) | Value::NativeFunction(_) => "Function",
+        }
+    }
+
     fn is_truthy(&self) -> bool {
         match self {
             Value::Boolean(b) => *b, // Boolean: use its value
@@ -399,6 +420,30 @@ impl Interpreter {
     }
 
     // Interpret a program (execute all statements)
+    /// Add `delta` to the numeric variable named by `operand` (for ++ and --), returning
+    /// its (old, new) values.
+    fn step_variable(
+        &mut self,
+        operand: &Expr,
+        delta: f64,
+        op: &str,
+    ) -> Result<(Value, Value), String> {
+        let Expr::Identifier { name, .. } = operand else {
+            return Err(format!("{op} can only be applied to a variable"));
+        };
+        match self.evaluate_expr(operand)? {
+            Value::Number(n) => {
+                let new = Value::Number(n + delta);
+                self.assign_var(name, new.clone());
+                Ok((Value::Number(n), new))
+            }
+            other => Err(format!(
+                "{op} needs a number, but '{name}' is {}",
+                other.type_name()
+            )),
+        }
+    }
+
     /// Point error messages at new source text (the REPL calls this for each entry).
     pub(crate) fn set_source(&mut self, source: String, file_path: String) {
         self.source = source;
@@ -1505,6 +1550,16 @@ impl Interpreter {
                 line,
                 column,
             } => {
+                // && and || short-circuit: the right side only runs when it decides the result.
+                if matches!(operator, BinaryOp::And | BinaryOp::Or) {
+                    let left_true = self.evaluate_expr(left)?.is_truthy();
+                    let result = match operator {
+                        BinaryOp::And => left_true && self.evaluate_expr(right)?.is_truthy(),
+                        _ => left_true || self.evaluate_expr(right)?.is_truthy(),
+                    };
+                    return Ok(Value::Boolean(result));
+                }
+
                 let left_val = &self.evaluate_expr(left)?; // Evaluate left operand
                 let right_val = &self.evaluate_expr(right)?; // Evaluate right operand
 
@@ -1555,30 +1610,49 @@ impl Interpreter {
                     BinaryOp::Equal => Ok(Value::Boolean(left_val.is_equal(right_val))), // Equality check
                     BinaryOp::NotEqual => Ok(Value::Boolean(!left_val.is_equal(right_val))), // Not-equal check
                     BinaryOp::Greater => match (left_val, right_val) {
-                        (Value::Number(a), Value::Number(b)) => Ok(Value::Boolean(a > b)), // Greater than
+                        (Value::Number(a), Value::Number(b)) => Ok(Value::Boolean(a > b)),
+                        (Value::String(a), Value::String(b)) => Ok(Value::Boolean(a > b)), // Lexicographic // Greater than
                         _ => {
                             Err(format!("Invalid operands for comparison: {left_val:?} > {right_val:?} at line {line} column {column}"))
                         }
                     },
                     BinaryOp::GreaterEqual => match (left_val, right_val) {
-                        (Value::Number(a), Value::Number(b)) => Ok(Value::Boolean(a >= b)), // Greater or equal
+                        (Value::Number(a), Value::Number(b)) => Ok(Value::Boolean(a >= b)),
+                        (Value::String(a), Value::String(b)) => Ok(Value::Boolean(a >= b)), // Lexicographic // Greater or equal
                         _ => {
                             Err(format!("Invalid operands for comparison: {left_val:?} >= {right_val:?} at line {line} column {column}"))
                         }
                     },
                     BinaryOp::Less => match (left_val, right_val) {
-                        (Value::Number(a), Value::Number(b)) => Ok(Value::Boolean(a < b)), // Less than
+                        (Value::Number(a), Value::Number(b)) => Ok(Value::Boolean(a < b)),
+                        (Value::String(a), Value::String(b)) => Ok(Value::Boolean(a < b)), // Lexicographic // Less than
                         _ => {
                             Err(format!("Invalid operands for comparison: {left_val:?} < {right_val:?} at line {line} column {column}"))
                         }
                     },
                     BinaryOp::LessEqual => match (left_val, right_val) {
-                        (Value::Number(a), Value::Number(b)) => Ok(Value::Boolean(a <= b)), // Less or equal
+                        (Value::Number(a), Value::Number(b)) => Ok(Value::Boolean(a <= b)),
+                        (Value::String(a), Value::String(b)) => Ok(Value::Boolean(a <= b)), // Lexicographic // Less or equal
                         _ => {
                             Err(format!("Invalid operands for comparison: {left_val:?} <= {right_val:?} at line {line} column {column}"))
                         }
                     },
+                    BinaryOp::And | BinaryOp::Or => unreachable!("handled above"),
                 }
+            }
+            Expr::Unary {
+                operator: op @ (UnaryOp::Increment | UnaryOp::Decrement),
+                operand,
+                ..
+            } => {
+                // ++x / --x: update the variable and return the new value
+                let delta = if matches!(op, UnaryOp::Increment) {
+                    1.0
+                } else {
+                    -1.0
+                };
+                let (_old, new) = self.step_variable(operand, delta, "++/--")?;
+                Ok(new)
             }
             Expr::Unary {
                 operator, operand, ..
@@ -1593,30 +1667,19 @@ impl Interpreter {
                         Value::Number(n) => Ok(Value::Number(-n)),
                         _ => Err("Cannot apply unary minus to non-numeric value".to_string()),
                     },
-                    UnaryOp::Increment => match operand_val {
-                        Value::Number(n) => Ok(Value::Number(n + 1.0)),
-                        _ => Err("Cannot apply increment to non-numeric value".to_string()),
-                    },
-                    UnaryOp::Decrement => match operand_val {
-                        Value::Number(n) => Ok(Value::Number(n - 1.0)),
-                        _ => Err("Cannot apply decrement to non-numeric value".to_string()),
-                    },
+                    UnaryOp::Increment | UnaryOp::Decrement => unreachable!("handled above"),
                 }
             }
             Expr::Postfix {
                 operand, operator, ..
             } => {
-                let operand_val = self.evaluate_expr(operand)?;
-                match operator {
-                    crate::ast::PostfixOp::Increment => match operand_val {
-                        Value::Number(n) => Ok(Value::Number(n + 1.0)),
-                        _ => Err("Cannot apply postfix increment to non-numeric value".to_string()),
-                    },
-                    crate::ast::PostfixOp::Decrement => match operand_val {
-                        Value::Number(n) => Ok(Value::Number(n - 1.0)),
-                        _ => Err("Cannot apply postfix decrement to non-numeric value".to_string()),
-                    },
-                }
+                // x++ / x--: update the variable and return the old value
+                let delta = match operator {
+                    crate::ast::PostfixOp::Increment => 1.0,
+                    crate::ast::PostfixOp::Decrement => -1.0,
+                };
+                let (old, _new) = self.step_variable(operand, delta, "++/--")?;
+                Ok(old)
             }
             Expr::Assignment { name, value, .. } => {
                 let val = self.evaluate_expr(value)?;

@@ -16,6 +16,8 @@ fn ensure_pg_extension(mut p: PathBuf) -> PathBuf {
 /// 1. Beside the importing file (`importer_path`'s parent joined with the module path).
 /// 2. Path as given (relative to process cwd or absolute).
 /// 3. Under `stdlib/`, `examples/`, `tests/` by filename (repo layout).
+/// 4. The standard library embedded in the binary (so `get { isMatch } from regex;` works
+///    wherever pidgin is installed); it is written to a per-version cache directory.
 pub fn resolve_module_file(importer_path: Option<&Path>, module_spec: &str) -> Option<PathBuf> {
     if let Ok(root) = env::var("PIDGIN_IMPORT_ROOT") {
         let root_path = PathBuf::from(root);
@@ -70,5 +72,29 @@ pub fn resolve_module_file(importer_path: Option<&Path>, module_spec: &str) -> O
         }
     }
 
-    None
+    embedded_stdlib_module(&file_name.to_string_lossy())
+}
+
+include!(concat!(env!("OUT_DIR"), "/stdlib_modules.rs"));
+
+/// Names of the standard library modules built into this binary (e.g. `regex.pg`).
+pub fn stdlib_module_names() -> impl Iterator<Item = &'static str> {
+    STDLIB_MODULES.iter().map(|(name, _)| *name)
+}
+
+/// If `file_name` is a built-in standard library module, materialize it in the cache
+/// directory (`<temp>/pidgin-stdlib-<version>/`) and return its path.
+fn embedded_stdlib_module(file_name: &str) -> Option<PathBuf> {
+    let (name, source) = STDLIB_MODULES.iter().find(|(name, _)| *name == file_name)?;
+    let dir = env::temp_dir().join(format!("pidgin-stdlib-{}", env!("CARGO_PKG_VERSION")));
+    let path = dir.join(name);
+    let up_to_date = std::fs::read_to_string(&path).is_ok_and(|existing| existing == *source);
+    if !up_to_date {
+        std::fs::create_dir_all(&dir).ok()?;
+        // Write then rename, so concurrent runs never read a half-written module.
+        let staging = dir.join(format!(".{name}.{}", std::process::id()));
+        std::fs::write(&staging, source).ok()?;
+        std::fs::rename(&staging, &path).ok()?;
+    }
+    Some(path)
 }

@@ -2,6 +2,18 @@
 
 All notable changes to the Pidgin Compiler project will be documented in this file.
 
+## [0.2.4] - 2026-12-15
+
+### Added
+- **Logical operators**: `&&` and `||`, short-circuiting (`&&` binds tighter than `||`)
+- **Standard library everywhere**: `stdlib/` modules are embedded in the binary, so `get { isMatch } from regex;` works outside the repository
+
+### Fixed
+- `x++` / `++x` / `x--` / `--x` now update the variable (postfix returns the old value, prefix the new one)
+- Comparing strings with `<`, `>`, `<=`, `>=` works (alphabetical)
+- `JSON_stringify` writes whole numbers as `1`, not `1.0`
+- A single `&` is reported as an error instead of being ignored
+
 ## [0.2.3] - 2026-12-15
 
 ### Added

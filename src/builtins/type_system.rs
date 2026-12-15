@@ -1258,6 +1258,22 @@ fn check_expression(expr: &Expr, env: &mut TypeEnv) -> Result<Type, String> {
                         ))
                     }
                 }
+                BinaryOp::And | BinaryOp::Or => {
+                    let symbol = if matches!(operator, BinaryOp::And) {
+                        "&&"
+                    } else {
+                        "||"
+                    };
+                    for (side, ty) in [("Left", &lty), ("Right", &rty)] {
+                        if !matches!(ty, Type::Boolean | Type::Any) {
+                            return Err(format!(
+                                "{side} operand of '{symbol}' must be Boolean, got {} at line {line} column {column}",
+                                ty.describe()
+                            ));
+                        }
+                    }
+                    Ok(Type::Boolean)
+                }
             }
         }
 

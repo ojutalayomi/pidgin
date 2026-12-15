@@ -1,0 +1,66 @@
+// && and || (short-circuiting), ++/-- updating variables, string ordering and JSON integers.
+
+// --- && and || ---
+if (!(true && true)) { __assert_fail(); }
+if (true && false) { __assert_fail(); }
+if (!(false || true)) { __assert_fail(); }
+if (false || false) { __assert_fail(); }
+
+// && binds tighter than ||: true || (false && false)
+if (!(true || false && false)) { __assert_fail(); }
+
+let x = 5;
+if (!(x > 1 && x < 10)) { __assert_fail(); }
+if (x < 1 || x > 10) { __assert_fail(); }
+
+// Short-circuit: the right side must not run when the left side decides the result
+function mustNotRun() {
+    __assert_fail();
+    return true;
+}
+function yes() {
+    return true;
+}
+let a = false && mustNotRun();
+let b = true || mustNotRun();
+if (a || !b) { __assert_fail(); }
+// ...and must run when it does decide the result
+if (!(true && yes())) { __assert_fail(); }
+if (!(false || yes())) { __assert_fail(); }
+
+let i = 0;
+while (i < 10 && i != 3) { i = i + 1; }
+if (i != 3) { __assert_fail(); }
+
+// --- ++ and -- update the variable ---
+let n = 1;
+n++;
+if (n != 2) { __assert_fail(); }
+++n;
+if (n != 3) { __assert_fail(); }
+n--;
+--n;
+if (n != 1) { __assert_fail(); }
+
+// postfix returns the old value, prefix the new one
+let p = 3;
+let old = p++;
+if (old != 3 || p != 4) { __assert_fail(); }
+let q = 3;
+let updated = ++q;
+if (updated != 4 || q != 4) { __assert_fail(); }
+
+let total = 0;
+for (let k = 0; k < 5; k++) { total = total + k; }
+if (total != 10) { __assert_fail(); }
+
+// --- strings compare alphabetically ---
+if (!("apple" < "banana")) { __assert_fail(); }
+if ("b" <= "a") { __assert_fail(); }
+if (!("ab" >= "ab")) { __assert_fail(); }
+
+// --- JSON keeps whole numbers whole ---
+let json = JSON_stringify(JSON_parse(`{"n":[1,2.5,-3]}`));
+if (json != `{"n":[1,2.5,-3]}`) { __assert_fail(); }
+
+printLn "Logical, increment, string-ordering and JSON tests completed!";

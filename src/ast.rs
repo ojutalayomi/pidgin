@@ -134,6 +134,8 @@ pub enum BinaryOp {
     Greater,      // Greater-than operator
     LessEqual,    // Less-than-or-equal operator
     GreaterEqual, // Greater-than-or-equal operator
+    And,          // Logical and (&&), short-circuiting
+    Or,           // Logical or (||), short-circuiting
 }
 
 // Define the UnaryOp enum, representing all possible unary operators

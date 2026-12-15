@@ -74,6 +74,10 @@ impl Lexer {
                     if self.current_char() == '&' {
                         self.advance();
                         tokens.push(TokenInfo::new(Token::DoubleAmpersand, line, column));
+                    } else {
+                        return Err(format!(
+                            "Unexpected character '&' at line {line}, column {column} (did you mean '&&'?)"
+                        ));
                     }
                 }
                 '*' => {

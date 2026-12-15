@@ -1,0 +1,5 @@
+// expect: typecheck-error
+// The runtime treats any non-nil value as true, but the type checker requires Boolean
+// operands for && and ||.
+let result = 1 && true;
+printLn "{}", result;

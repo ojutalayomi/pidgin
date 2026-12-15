@@ -1,0 +1,3 @@
+// `&&` and `||` take booleans: a number operand is a type error, and a single `&` is a
+// syntax error (both must make the program fail).
+let flag = true & false;

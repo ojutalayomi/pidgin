@@ -1,7 +1,8 @@
 // Test working new features
 
 // Test Object creation
-let obj = Object();
+let list = [5,7,9,90];
+let obj = Object("k", list);
 printLn "Created object: {}", obj;
 
 // Test printErr

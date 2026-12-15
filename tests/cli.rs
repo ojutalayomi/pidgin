@@ -237,3 +237,21 @@ fn malformed_dotenv_is_an_error() {
         text(&out.stderr)
     );
 }
+
+#[test]
+fn stdlib_imports_work_outside_the_repository() {
+    // A directory with no stdlib/ folder: the embedded standard library must be used.
+    let dir = Scratch::new("stdlib");
+    dir.write(
+        "main.pg",
+        "get { isMatch, findAll } from regex;\n\
+         printLn \"{}\", isMatch(\"a+\", \"caa\");\n\
+         printLn \"{}\", findAll(\"[0-9]+\", \"x1y22\");\n",
+    );
+    let out = pidgin(&dir.0).arg("main.pg").output().unwrap();
+    assert!(out.status.success(), "stderr: {}", text(&out.stderr));
+    assert_eq!(
+        text(&out.stdout).lines().collect::<Vec<_>>(),
+        ["true", "[1, 22]"]
+    );
+}
