@@ -77,6 +77,16 @@ printLn "{}", counter();   // 2
 Functions see the variables of the scope they were declared in (and globals), not their
 caller's local variables.
 
+### Anonymous Functions and Return Types
+
+```pidgin
+function add(a: Integer, b: Integer): Integer { return a + b; }
+let double = function(n: Integer): Integer { return n * 2; };
+let nums = {1, 2, 3}.map(double);
+```
+
+A declared return type is checked by the type checker. `list<T>` annotates dynamic arrays and `Any` accepts any value.
+
 ### Public Functions
 ```pidgin
 pub function publicFunction() {
@@ -235,6 +245,10 @@ Arrays and objects are shared references: `let b = arr;` makes `b` refer to the 
 so `b.push(1)` also changes `arr`, and a function that receives an array can change it.
 Use `slice(0, arr.length())` to copy an array.
 
+### Array Methods with Functions
+
+`map`, `filter`, `forEach`, `reduce(fn, initial)`, `find`, `findIndex`, `some`, `every`, `sort([compare])`, and `contains`, `indexOf`, `join(separator)`. Callbacks receive `(element, index)`; extra parameters are optional.
+
 ### Array Indexing
 ```pidgin
 let arr = {10, 20, 30, 40};
@@ -255,6 +269,12 @@ changed. Assigning outside the array's length is an error.
 ```pidgin
 let person = Object("name", "John", "age", 30, "city", "New York");
 let emptyObj = Object();
+```
+
+### Object Literals
+
+```pidgin
+let person = {name: "Bo", age: 3};
 ```
 
 ### Object Fields

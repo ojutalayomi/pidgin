@@ -255,3 +255,39 @@ fn stdlib_imports_work_outside_the_repository() {
         ["true", "[1, 22]"]
     );
 }
+
+#[test]
+fn fmt_reindents_and_check_reports() {
+    let dir = Scratch::new("fmt");
+    let file = dir.write("a.pg", "function f() {\nreturn 1;\n}\n");
+    let check = pidgin(&dir.0).args(["fmt", "--check"]).output().unwrap();
+    assert!(!check.status.success());
+    assert!(String::from_utf8_lossy(&check.stdout).contains("Would reformat"));
+    let run = pidgin(&dir.0).arg("fmt").output().unwrap();
+    assert!(run.status.success());
+    assert_eq!(
+        std::fs::read_to_string(&file).unwrap(),
+        "function f() {\n    return 1;\n}\n"
+    );
+    assert!(pidgin(&dir.0)
+        .args(["fmt", "--check"])
+        .output()
+        .unwrap()
+        .status
+        .success());
+}
+
+#[test]
+fn test_command_runs_test_files() {
+    let dir = Scratch::new("testcmd");
+    dir.write("tests/ok_test.pg", "assertEqual(1 + 1, 2);\n");
+    let ok = pidgin(&dir.0).arg("test").output().unwrap();
+    assert!(
+        ok.status.success(),
+        "{}",
+        String::from_utf8_lossy(&ok.stdout)
+    );
+    dir.write("tests/bad_test.pg", "assertEqual(1, 2, \"nope\");\n");
+    let bad = pidgin(&dir.0).arg("test").output().unwrap();
+    assert!(!bad.status.success());
+}

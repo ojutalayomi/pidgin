@@ -451,6 +451,32 @@ impl Parser {
             )); // Error if not an identifier
         };
 
+        let (generics, parameters, return_type, body) = self.function_rest("function name")?;
+        Ok(Stmt::FunctionDeclaration {
+            pub_flag,
+            name,
+            generics,
+            parameters,
+            return_type,
+            body,
+        }) // Return function declaration
+    }
+
+    /// Parse everything after a function's name (or after `function` for an anonymous
+    /// function): `<T, ...>(params): ReturnType { body }`.
+    #[allow(clippy::type_complexity)]
+    fn function_rest(
+        &mut self,
+        after: &str,
+    ) -> Result<
+        (
+            Vec<String>,
+            Vec<FunctionParameter>,
+            Option<crate::ast::TypeAnnotation>,
+            Box<Stmt>,
+        ),
+        String,
+    > {
         // Optional generic params: function name<T, U>(...)
         let generics = if self.match_token(&Token::Less) {
             let mut gens = Vec::new();
@@ -483,7 +509,7 @@ impl Parser {
             Vec::new()
         };
 
-        self.consume(&Token::LeftParen, "Expect '(' after function name.")?; // Expect '('
+        self.consume(&Token::LeftParen, &format!("Expect '(' after {after}."))?; // Expect '('
 
         let mut parameters = Vec::new(); // Store parameters with type annotations
 
@@ -519,6 +545,13 @@ impl Parser {
 
         self.consume(&Token::RightParen, "Expect ')' after parameters.")?; // Expect ')'
 
+        // Optional return type: function f(x: Integer): Integer { ... }
+        let return_type = if self.match_token(&Token::Colon) {
+            Some(self.parse_type_annotation()?)
+        } else {
+            None
+        };
+
         self.consume(&Token::LeftBrace, "Expect '{' before function body.")?; // Expect '{'
 
         // A loop around the function declaration does not let its body `break`.
@@ -543,13 +576,7 @@ impl Parser {
 
         let body = Box::new(Stmt::Block(body_statements)); // Create block statement
 
-        Ok(Stmt::FunctionDeclaration {
-            pub_flag,
-            name,
-            generics,
-            parameters,
-            body,
-        }) // Return function declaration
+        Ok((generics, parameters, return_type, body))
     }
 
     // Parse an if statement
@@ -1041,6 +1068,62 @@ impl Parser {
                 self.consume(&Token::RightBracket, "Expect ']' after array elements.")?; // Expect ']'
                 Ok(Expr::FixedArray(elements)) // Return FixedArray expression
             }
+            // Object literal: {name: "Ada", "age": 36} (a key followed by ':')
+            Token::LeftBrace
+                if matches!(
+                    (self.peek_ahead(0), self.peek_ahead(1)),
+                    (
+                        Some(Token::Identifier(_) | Token::String(_)),
+                        Some(Token::Colon)
+                    )
+                ) =>
+            {
+                let mut fields: Vec<(String, Expr)> = Vec::new();
+                loop {
+                    let key_token = self.advance();
+                    let key = match &key_token.token {
+                        Token::Identifier(k) | Token::String(k) => k.clone(),
+                        _ => {
+                            return Err(self.error_with_context(
+                                "Expect a field name (name or \"name\") in object literal.",
+                                key_token.line,
+                                key_token.column,
+                            ))
+                        }
+                    };
+                    self.consume(&Token::Colon, "Expect ':' after field name.")?;
+                    let value = self.expression()?;
+                    if fields.iter().any(|(k, _)| *k == key) {
+                        return Err(self.error_with_context(
+                            &format!("Duplicate field '{key}' in object literal."),
+                            key_token.line,
+                            key_token.column,
+                        ));
+                    }
+                    fields.push((key, value));
+                    if !self.match_token(&Token::Comma) || self.check(&Token::RightBrace) {
+                        break; // allows a trailing comma
+                    }
+                }
+                self.consume(&Token::RightBrace, "Expect '}' after object fields.")?;
+                Ok(Expr::ObjectLiteral(fields))
+            }
+            // Anonymous function: function(x: Integer) { ... }
+            Token::Function => {
+                let (generics, parameters, return_type, body) = self.function_rest("'function'")?;
+                if !generics.is_empty() {
+                    return Err(self.error_with_context(
+                        "Anonymous functions cannot declare generic type parameters.",
+                        token.line,
+                        token.column,
+                    ));
+                }
+                Ok(Expr::Lambda {
+                    parameters,
+                    return_type,
+                    body,
+                })
+            }
             Token::LeftBrace => {
                 // Parse dynamic array: {a, b, c}
                 let mut elements = Vec::new();
@@ -1337,6 +1420,17 @@ impl Parser {
                     "String" => Ok(TypeAnnotation::String),
                     "Boolean" => Ok(TypeAnnotation::Boolean),
                     "Object" => Ok(TypeAnnotation::Object),
+                    "Any" => Ok(TypeAnnotation::Any),
+                    // A dynamic array: list or list<T>
+                    "list" | "List" => {
+                        if self.match_token(&Token::Less) {
+                            let element = self.parse_single_type_annotation()?;
+                            self.consume(&Token::Greater, "Expect '>' after list element type")?;
+                            Ok(TypeAnnotation::List(Some(Box::new(element))))
+                        } else {
+                            Ok(TypeAnnotation::List(None))
+                        }
+                    }
                     "Date" => Ok(TypeAnnotation::Date),
                     "Nil" => Ok(TypeAnnotation::Nil),
                     _ => {
@@ -1408,6 +1502,11 @@ impl Parser {
             TypeAnnotation::Array(inner) => {
                 format!("Array<{}>", self.type_annotation_to_string(inner))
             }
+            TypeAnnotation::List(Some(inner)) => {
+                format!("list<{}>", self.type_annotation_to_string(inner))
+            }
+            TypeAnnotation::List(None) => "list".to_string(),
+            TypeAnnotation::Any => "Any".to_string(),
             TypeAnnotation::Union(types) => types
                 .iter()
                 .map(|t| self.type_annotation_to_string(t))

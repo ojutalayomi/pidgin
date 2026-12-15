@@ -1,0 +1,142 @@
+/** Array helpers. Import with: get { range, unique } from arrays; */
+
+/** The whole numbers from `start` up to (not including) `end`, counting by `step` (default 1). */
+pub function range(start: Integer, end: Integer, step?: Integer) {
+    let by = step;
+    if (by == nil) {
+        by = 1;
+    }
+    if (by == 0) {
+        throw "range() step cannot be 0";
+    }
+    let result = {};
+    let i = start;
+    while ((by > 0 && i < end) || (by < 0 && i > end)) {
+        result.push(i);
+        i += by;
+    }
+    return result;
+}
+
+/** Pairs of items at the same position: zip({1, 2}, {"a", "b"}) is {{1, "a"}, {2, "b"}}. */
+pub function zip(left: list, right: list) {
+    let result = {};
+    let n = left.length();
+    if (right.length() < n) {
+        n = right.length();
+    }
+    for (let i = 0; i < n; i++) {
+        result.push({left[i], right[i]});
+    }
+    return result;
+}
+
+/** The items without duplicates, keeping the first of each. */
+pub function unique(items: list) {
+    let result = {};
+    for (item in items) {
+        if (!result.contains(item)) {
+            result.push(item);
+        }
+    }
+    return result;
+}
+
+/** One level of nested arrays merged: flatten({{1, 2}, {3}}) is {1, 2, 3}. */
+pub function flatten(items: list) {
+    let result = {};
+    for (item in items) {
+        let inner = item;
+        try {
+            for (part in inner.slice(0, inner.length())) {
+                result.push(part);
+            }
+        } catch (e) {
+            result.push(item); // not an array: keep as is
+        }
+    }
+    return result;
+}
+
+/** The items split into groups of `size`: chunk({1, 2, 3}, 2) is {{1, 2}, {3}}. */
+pub function chunk(items: list, size: Integer) {
+    if (size < 1) {
+        throw "chunk() size must be at least 1";
+    }
+    let result = {};
+    for (let i = 0; i < items.length(); i += size) {
+        let end = i + size;
+        if (end > items.length()) {
+            end = items.length();
+        }
+        result.push(items.slice(i, end));
+    }
+    return result;
+}
+
+/** The first item, or nil for an empty array. */
+pub function first(items: list) {
+    if (items.length() == 0) {
+        return nil;
+    }
+    return items[0];
+}
+
+/** The last item, or nil for an empty array. */
+pub function last(items: list) {
+    if (items.length() == 0) {
+        return nil;
+    }
+    return items[items.length() - 1];
+}
+
+/** The first `n` items. */
+pub function take(items: list, n: Integer) {
+    let end = n;
+    if (end > items.length()) {
+        end = items.length();
+    }
+    if (end < 0) {
+        end = 0;
+    }
+    return items.slice(0, end);
+}
+
+/** All but the first `n` items. */
+pub function drop(items: list, n: Integer) {
+    let start = n;
+    if (start > items.length()) {
+        start = items.length();
+    }
+    if (start < 0) {
+        start = 0;
+    }
+    return items.slice(start, items.length());
+}
+
+/** How many items `matches` returns true for. */
+pub function count(items: list, matches: Any) {
+    return items.filter(matches).length();
+}
+
+/** The largest number in `items` (nil for an empty array). */
+pub function maxOf(items: list) {
+    let best: Any = nil;
+    for (item in items) {
+        if (best == nil || item > best) {
+            best = item;
+        }
+    }
+    return best;
+}
+
+/** The smallest number in `items` (nil for an empty array). */
+pub function minOf(items: list) {
+    let best: Any = nil;
+    for (item in items) {
+        if (best == nil || item < best) {
+            best = item;
+        }
+    }
+    return best;
+}

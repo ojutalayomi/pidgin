@@ -75,6 +75,20 @@ let popped = dynamic.pop();        // Remove and return last element
 dynamic = dynamic.clear();         // Remove all elements
 ```
 
+### Anonymous Functions and Array Methods
+```pidgin
+let nums = {1, 2, 3, 4};
+let doubled = nums.map(function(n: Integer) { return n * 2; });
+let evens = nums.filter(function(n: Integer) { return n % 2 == 0; });
+let total = nums.reduce(function(acc: Integer, n: Integer) { return acc + n; }, 0);
+printLn "{} {} {} {}", doubled, evens, total, nums.join("-");
+// Also: forEach, find, findIndex, some, every, sort, contains, indexOf
+
+function area(w: Integer, h: Integer): Integer { return w * h; }  // return type
+let person = {name: "Bo", age: 3};                                // object literal
+let c = "hello"[0];                                               // string indexing
+```
+
 ### String Methods
 ```pidgin
 let text = "Hello World";
@@ -380,6 +394,17 @@ cargo test
 # A single test
 cargo run tests/comprehensive_test.pg
 ```
+
+### Developer tools
+
+```bash
+pidgin fmt [--check] [paths]          # format .pg files (comments preserved)
+pidgin test [--typecheck] [paths]     # run *_test.pg / test_*.pg (default: tests/)
+pidgin which <module>                 # where `get ... from <module>` resolves
+```
+Tests use `assert(cond, msg?)` and `assertEqual(actual, expected, msg?)`.
+
+Standard library modules: `math`, `strings`, `regex`, `http`, `arrays`, `random`, `files`, `time`, `json`.
 
 ## Architecture
 

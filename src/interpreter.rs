@@ -292,7 +292,7 @@ impl Value {
     }
 
     /// `==`: compares array and object contents (not identity).
-    fn is_equal(&self, other: &Value) -> bool {
+    pub(crate) fn is_equal(&self, other: &Value) -> bool {
         self.equal_at(other, 0)
     }
 
@@ -399,6 +399,8 @@ impl Interpreter {
         regex::register(&mut self.globals);
         http::register(&mut self.globals);
         env_builtins::register(&mut self.globals);
+        crate::builtins::testing::register(&mut self.globals);
+        crate::builtins::system::register(&mut self.globals);
         // Test hook used by tests/*.pg: aborts the program so the test exits non-zero.
         self.globals.insert(
             "__assert_fail".to_string(),
@@ -605,6 +607,197 @@ impl Interpreter {
         Ok(index as usize)
     }
 
+    /// Call a function value (user function, anonymous function or builtin) with `args`.
+    /// A user function receives only as many arguments as it declares, so callbacks can
+    /// take `(item)` or `(item, index)`.
+    pub(crate) fn call_function_value(
+        &mut self,
+        function: &Value,
+        mut args: Vec<Value>,
+    ) -> Result<Value, String> {
+        match function {
+            Value::Function(params, body, captured) => {
+                args.truncate(params.len());
+                self.invoke_user_function("<callback>", params, body, captured.clone(), args)
+            }
+            Value::NativeFunction(f) => f(args),
+            other => Err(format!("Expected a function, got {}", other.type_name())),
+        }
+    }
+
+    /// Array methods that work on both fixed and dynamic arrays (most take a callback).
+    /// Returns `None` for methods handled elsewhere (push, pop, length, ...).
+    fn array_method(
+        &mut self,
+        array: &Value,
+        items: ArrayRef,
+        method: &str,
+        arguments: &[Expr],
+    ) -> Result<Option<Value>, String> {
+        let is_fixed = matches!(array, Value::FixedArray(_));
+        let args = |this: &mut Self,
+                    count: std::ops::RangeInclusive<usize>|
+         -> Result<Vec<Value>, String> {
+            if !count.contains(&arguments.len()) {
+                let expected = if count.start() == count.end() {
+                    count.start().to_string()
+                } else {
+                    format!("{} to {}", count.start(), count.end())
+                };
+                return Err(format!(
+                    "{method}() expects {expected} argument(s), got {}",
+                    arguments.len()
+                ));
+            }
+            arguments.iter().map(|a| this.evaluate_expr(a)).collect()
+        };
+        // Callbacks run on a snapshot, so they may change the array safely.
+        let snapshot = || items.borrow().clone();
+        let result = match method {
+            "map" => {
+                let f = args(self, 1..=1)?.remove(0);
+                let mut out = Vec::new();
+                for (i, item) in snapshot().into_iter().enumerate() {
+                    out.push(self.call_function_value(&f, vec![item, Value::Number(i as f64)])?);
+                }
+                Value::array(out)
+            }
+            "filter" => {
+                let f = args(self, 1..=1)?.remove(0);
+                let mut out = Vec::new();
+                for (i, item) in snapshot().into_iter().enumerate() {
+                    let keep =
+                        self.call_function_value(&f, vec![item.clone(), Value::Number(i as f64)])?;
+                    if keep.is_truthy() {
+                        out.push(item);
+                    }
+                }
+                Value::array(out)
+            }
+            "forEach" => {
+                let f = args(self, 1..=1)?.remove(0);
+                for (i, item) in snapshot().into_iter().enumerate() {
+                    self.call_function_value(&f, vec![item, Value::Number(i as f64)])?;
+                }
+                Value::Nil
+            }
+            "reduce" => {
+                let mut given = args(self, 1..=2)?;
+                let f = given.remove(0);
+                let mut items_iter = snapshot().into_iter().enumerate();
+                let mut acc = match given.pop() {
+                    Some(initial) => initial,
+                    None => match items_iter.next() {
+                        Some((_, first)) => first,
+                        None => {
+                            return Err(
+                                "reduce() of an empty array needs an initial value".to_string()
+                            )
+                        }
+                    },
+                };
+                for (i, item) in items_iter {
+                    acc = self.call_function_value(&f, vec![acc, item, Value::Number(i as f64)])?;
+                }
+                acc
+            }
+            "find" | "findIndex" | "some" | "every" => {
+                let f = args(self, 1..=1)?.remove(0);
+                let mut found = None;
+                for (i, item) in snapshot().into_iter().enumerate() {
+                    let hit = self
+                        .call_function_value(&f, vec![item.clone(), Value::Number(i as f64)])?
+                        .is_truthy();
+                    if hit != (method == "every") {
+                        found = Some((i, item));
+                        break;
+                    }
+                }
+                match (method, found) {
+                    ("find", Some((_, item))) => item,
+                    ("find", None) => Value::Nil,
+                    ("findIndex", Some((i, _))) => Value::Number(i as f64),
+                    ("findIndex", None) => Value::Number(-1.0),
+                    ("some", found) => Value::Boolean(found.is_some()),
+                    (_, found) => Value::Boolean(found.is_none()), // every
+                }
+            }
+            "contains" | "indexOf" => {
+                let needle = args(self, 1..=1)?.remove(0);
+                let position = items.borrow().iter().position(|v| v.is_equal(&needle));
+                if method == "contains" {
+                    Value::Boolean(position.is_some())
+                } else {
+                    Value::Number(position.map_or(-1.0, |i| i as f64))
+                }
+            }
+            "join" => {
+                let given = args(self, 0..=1)?;
+                let separator = match given.first() {
+                    None => ",".to_string(),
+                    Some(Value::String(sep)) => sep.clone(),
+                    Some(other) => {
+                        return Err(format!(
+                            "join() separator must be a string, got {}",
+                            other.type_name()
+                        ))
+                    }
+                };
+                let parts: Vec<String> = items.borrow().iter().map(|v| v.to_string()).collect();
+                Value::String(parts.join(&separator))
+            }
+            "sort" => {
+                let comparator = args(self, 0..=1)?.pop();
+                let mut sorted = snapshot();
+                let mut failure: Option<String> = None;
+                sorted.sort_by(|a, b| {
+                    if failure.is_some() {
+                        return std::cmp::Ordering::Equal;
+                    }
+                    let order = match &comparator {
+                        // comparator(a, b) < 0 puts a first, > 0 puts b first
+                        Some(f) => match self.call_function_value(f, vec![a.clone(), b.clone()]) {
+                            Ok(Value::Number(n)) => n.partial_cmp(&0.0).ok_or_else(|| {
+                                "sort() comparator returned NaN".to_string()
+                            }),
+                            Ok(other) => Err(format!(
+                                "sort() comparator must return a number, got {}",
+                                other.type_name()
+                            )),
+                            Err(e) => Err(e),
+                        },
+                        None => match (a, b) {
+                            (Value::Number(x), Value::Number(y)) => x
+                                .partial_cmp(y)
+                                .ok_or_else(|| "cannot sort NaN".to_string()),
+                            (Value::String(x), Value::String(y)) => Ok(x.cmp(y)),
+                            _ => Err(format!(
+                                "sort() without a comparator needs all numbers or all strings (found {} and {})",
+                                a.type_name(),
+                                b.type_name()
+                            )),
+                        },
+                    };
+                    order.unwrap_or_else(|e| {
+                        failure = Some(e);
+                        std::cmp::Ordering::Equal
+                    })
+                });
+                if let Some(e) = failure {
+                    return Err(e);
+                }
+                if is_fixed {
+                    Value::fixed_array(sorted) // fixed arrays can't change: a sorted copy
+                } else {
+                    *items.borrow_mut() = sorted; // dynamic arrays sort in place
+                    array.clone()
+                }
+            }
+            _ => return Ok(None),
+        };
+        Ok(Some(result))
+    }
+
     /// Point error messages at new source text (the REPL calls this for each entry).
     pub(crate) fn set_source(&mut self, source: String, file_path: String) {
         self.source = source;
@@ -721,6 +914,7 @@ impl Interpreter {
                 name,
                 generics: _,
                 parameters,
+                return_type: _, // checked statically
                 body,
             } => {
                 // Capture the scope it is declared in, so it can use (and keep alive) the
@@ -1059,6 +1253,14 @@ impl Interpreter {
                         return Err(format!("Method '{method}' is not callable (got {other})"));
                     }
                 }
+            }
+        }
+
+        if let Value::FixedArray(items) | Value::DynamicArray(items) = &object_val {
+            if let Some(result) =
+                self.array_method(&object_val, items.clone(), method, arguments)?
+            {
+                return Ok(result);
             }
         }
 
@@ -1701,6 +1903,15 @@ impl Interpreter {
                         let slot = Self::array_slot(idx, items.len())?;
                         Ok(items[slot].clone())
                     }
+                    // The character at `idx` (characters, not bytes)
+                    (Value::String(text), Value::Number(idx)) => {
+                        let count = text.chars().count();
+                        let slot = Self::array_slot(idx, count)
+                            .map_err(|e| e.replace("array", "string"))?;
+                        Ok(Value::String(
+                            text.chars().nth(slot).unwrap_or_default().to_string(),
+                        ))
+                    }
                     _ => Err("Can only index arrays with integer indices".to_string()),
                 }
             }
@@ -1858,6 +2069,21 @@ impl Interpreter {
                 let val = self.evaluate_expr(value)?;
                 self.assign_var(name, val.clone());
                 Ok(val)
+            }
+            Expr::Lambda {
+                parameters, body, ..
+            } => Ok(Value::Function(
+                parameters.clone(),
+                body.clone(),
+                self.call_stack.last().cloned(), // closures work for anonymous functions too
+            )),
+            Expr::ObjectLiteral(fields) => {
+                let mut map = HashMap::with_capacity(fields.len());
+                for (key, value) in fields {
+                    let value = self.evaluate_expr(value)?;
+                    map.insert(key.clone(), value);
+                }
+                Ok(Value::object(map))
             }
             Expr::Field { object, name, .. } => match self.evaluate_expr(object)? {
                 Value::Object(map) => Ok(map.borrow().get(name).cloned().unwrap_or(Value::Nil)),

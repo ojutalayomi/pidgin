@@ -1,0 +1,29 @@
+/** File helpers. Import with: get { readLines, exists } from files; */
+
+/** Whether a file or directory exists at `path`. */
+pub function exists(path: String) {
+    return file_exists(path);
+}
+
+/** The lines of the file at `path` (without line endings). */
+pub function readLines(path: String) {
+    let lines = readFile(path).replaceAll("\r\n", "\n").split("\n");
+    if (lines.length() > 0 && lines[lines.length() - 1] == "") {
+        lines.pop(); // the newline that ends the last line
+    }
+    return lines;
+}
+
+/** Write `lines` to the file at `path`, one per line (replacing the file). */
+pub function writeLines(path: String, lines: list) {
+    let text = "";
+    for (line in lines) {
+        text += line + "\n";
+    }
+    writeFile(path, text);
+}
+
+/** Add one line to the end of the file at `path` (creating it if needed). */
+pub function appendLine(path: String, line: String) {
+    file_append(path, line + "\n");
+}

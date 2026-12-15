@@ -83,14 +83,27 @@ pub fn stdlib_module_names() -> impl Iterator<Item = &'static str> {
 }
 
 /// If `file_name` is a built-in standard library module, materialize it in the cache
-/// directory (`<temp>/pidgin-stdlib-<version>/`) and return its path.
+/// directory (`~/.pidgin/stdlib-<version>/`, or the temp directory) and return its path.
 fn embedded_stdlib_module(file_name: &str) -> Option<PathBuf> {
     let (name, source) = STDLIB_MODULES.iter().find(|(name, _)| *name == file_name)?;
-    let dir = env::temp_dir().join(format!("pidgin-stdlib-{}", env!("CARGO_PKG_VERSION")));
+    // Prefer a durable home-directory cache (editors open these files for go-to-definition and
+    // the OS may clear the temp directory); fall back to the temp directory.
+    let dir_name = format!("stdlib-{}", env!("CARGO_PKG_VERSION"));
+    let mut candidates = Vec::new();
+    if let Some(home) = env::var_os("HOME").or_else(|| env::var_os("USERPROFILE")) {
+        candidates.push(PathBuf::from(home).join(".pidgin").join(&dir_name));
+    }
+    candidates.push(env::temp_dir().join(format!("pidgin-{dir_name}")));
+    candidates
+        .into_iter()
+        .find_map(|dir| write_stdlib_file(&dir, name, source))
+}
+
+fn write_stdlib_file(dir: &Path, name: &str, source: &str) -> Option<PathBuf> {
     let path = dir.join(name);
-    let up_to_date = std::fs::read_to_string(&path).is_ok_and(|existing| existing == *source);
+    let up_to_date = std::fs::read_to_string(&path).is_ok_and(|existing| existing == source);
     if !up_to_date {
-        std::fs::create_dir_all(&dir).ok()?;
+        std::fs::create_dir_all(dir).ok()?;
         // Write then rename, so concurrent runs never read a half-written module.
         let staging = dir.join(format!(".{name}.{}", std::process::id()));
         std::fs::write(&staging, source).ok()?;

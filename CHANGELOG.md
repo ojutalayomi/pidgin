@@ -2,6 +2,21 @@
 
 All notable changes to the Pidgin Compiler project will be documented in this file.
 
+## [0.2.8] - 2026-12-16
+
+### Added
+- Standard library files are now extracted to `~/.pidgin/stdlib-<version>/` so editors can open them (go-to-definition)
+- **Anonymous functions**: `let double = function(n: Integer) { return n * 2; };`, usable as arguments and closures
+- **Array methods taking functions**: `map`, `filter`, `forEach`, `reduce`, `find`, `findIndex`, `some`, `every`, `sort`, plus `contains`, `indexOf`, `join`
+- **String indexing**: `"hello"[0]` returns a character
+- **Return types**: `function f(): Integer { ... }` (checked by the type checker); `list<T>` for dynamic arrays; `Any` type annotation
+- **Object literals**: `{name: "Bo", age: 3}`
+- **`pidgin fmt [--check]`** (comment-preserving formatter), **`pidgin test`** (runs `*_test.pg` files) and `pidgin which <module>`
+- Builtins `assert`, `assertEqual`, `random_float`, `file_exists`, `file_append`, `time_millis`
+- Standard library modules `arrays`, `random`, `files`, `time`, `json`
+- Release builds for Apple Silicon (`macos-aarch64`) and ARM Linux (`linux-aarch64`)
+- VS Code extension 0.0.16: hover for class names, go-to-definition into standard-library modules, docs and completions for the new features
+
 ## [0.2.7] - 2026-12-15
 
 ### Added
@@ -110,7 +125,7 @@ All notable changes to the Pidgin Compiler project will be documented in this fi
 ### Changed
 - **Initial Release**: First public release of the Pidgin compiler
 
-## [Unreleased]
+## [0.2.8] - 2026-12-16
 
 ### Planned Features
 - **Standard Library**: Built-in functions for common operations

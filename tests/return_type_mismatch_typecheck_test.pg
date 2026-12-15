@@ -1,0 +1,6 @@
+// expect: typecheck-error
+// A declared return type must match what the function returns.
+function label(n: Integer): Integer {
+    return "item " + n;
+}
+printLn label(1);

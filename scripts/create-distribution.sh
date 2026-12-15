@@ -45,8 +45,20 @@ if [ "$OS" = "windows-latest" ]; then
         exit 1
     fi
 else
+    # The binary built for this platform's target, when it exists, wins over any other
+    # target/ directory that a build cache may have restored.
+    case "$PLATFORM" in
+        linux-x86_64)  EXPECTED="target/x86_64-unknown-linux-gnu/release/pidgin" ;;
+        linux-aarch64) EXPECTED="target/aarch64-unknown-linux-gnu/release/pidgin" ;;
+        macos-x86_64)  EXPECTED="target/x86_64-apple-darwin/release/pidgin" ;;
+        macos-aarch64) EXPECTED="target/aarch64-apple-darwin/release/pidgin" ;;
+        *)             EXPECTED="" ;;
+    esac
+    if [ -n "$EXPECTED" ] && [ -f "$EXPECTED" ]; then
+        echo "Found executable at $EXPECTED"
+        cp "$EXPECTED" "pidgin-$PLATFORM/"
     # For Unix-like systems, try to find the executable
-    if [ -f "target/release/pidgin" ]; then
+    elif [ -f "target/release/pidgin" ]; then
         echo "Found executable at target/release/pidgin"
         cp target/release/pidgin "pidgin-$PLATFORM/"
     elif [ -f "target/x86_64-unknown-linux-gnu/release/pidgin" ]; then

@@ -1,0 +1,43 @@
+get { range, zip, unique, flatten, chunk, first, last, take, drop, count, maxOf, minOf } from arrays;
+get { randomFloat, randomInt, chance, choice, shuffle } from random;
+get { exists, readLines, writeLines, appendLine } from files;
+get { millis, elapsed, measure } from time;
+get { parse, parseOr, stringify, getPath } from json;
+
+assertEqual(range(0, 5).join(","), "0,1,2,3,4");
+assertEqual(range(10, 0, -3).join(","), "10,7,4,1");
+assertEqual(unique({1, 2, 1, 3, 2}).join(","), "1,2,3");
+assertEqual(flatten({{1, 2}, {3}, 4}).join(","), "1,2,3,4");
+assertEqual(chunk({1, 2, 3, 4, 5}, 2).length(), 3);
+assertEqual(first({7, 8}), 7);
+assertEqual(last({7, 8}), 8);
+assertEqual(first({}), nil);
+assertEqual(take({1, 2, 3}, 2).length(), 2);
+assertEqual(drop({1, 2, 3}, 2).length(), 1);
+assertEqual(maxOf({3, 9, 2}), 9);
+assertEqual(minOf({3, 9, 2}), 2);
+assertEqual(count({1, 2, 3, 4}, function(n: Integer) { return n > 2; }), 2);
+
+let r = randomFloat();
+assert(r >= 0 && r < 1, "randomFloat in [0,1)");
+let n = randomInt(1, 6);
+assert(n >= 1 && n <= 6, "randomInt in range");
+assert({1, 2, 3}.contains(choice({1, 2, 3})), "choice picks a member");
+assertEqual(shuffle({1, 2, 3}).length(), 3);
+
+let path = "pidgin_stdlib_more_test.tmp";
+writeLines(path, {"one", "two"});
+appendLine(path, "three");
+assert(exists(path), "file exists");
+assertEqual(readLines(path).join("|"), "one|two|three");
+
+let start = millis();
+assert(elapsed(start) >= 0, "elapsed");
+assert(measure(function() { let x = 1; }) >= 0, "measure");
+
+let data = parse(`{"user": {"name": "Bo", "tags": ["a", "b"]}}`);
+assertEqual(getPath(data, "user.name"), "Bo");
+assertEqual(getPath(data, "user.tags.1"), "b");
+assertEqual(getPath(data, "user.missing.x"), nil);
+assertEqual(parseOr("{bad", "fallback"), "fallback");
+assertEqual(stringify({a: 1}), `{"a":1}`);

@@ -1,0 +1,39 @@
+/** Random numbers and choices (not for security purposes). Import with: get { randomInt } from random; */
+
+/** A random number from 0 up to (not including) 1. */
+pub function randomFloat() {
+    return random_float();
+}
+
+/** A random whole number from `min` to `max`, both included. */
+pub function randomInt(min: Integer, max: Integer) {
+    if (max < min) {
+        throw "randomInt() needs min <= max";
+    }
+    return (min + random_float() * (max - min + 1)).floor();
+}
+
+/** True with the given probability (0 to 1). */
+pub function chance(probability: Float) {
+    return random_float() < probability;
+}
+
+/** A random item from `items`; throws for an empty array. */
+pub function choice(items: list) {
+    if (items.length() == 0) {
+        throw "choice() of an empty array";
+    }
+    return items[randomInt(0, items.length() - 1)];
+}
+
+/** A shuffled copy of `items` (the original is not changed). */
+pub function shuffle(items: list) {
+    let result = items.slice(0, items.length());
+    for (let i = result.length() - 1; i > 0; i--) {
+        let j = randomInt(0, i);
+        let held = result[i];
+        result[i] = result[j];
+        result[j] = held;
+    }
+    return result;
+}

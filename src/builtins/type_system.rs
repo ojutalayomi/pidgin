@@ -10,6 +10,12 @@ const RESERVED_KEYWORDS: &[&str] = &[
     "while",
     "break",
     "continue",
+    "assert",
+    "random_float",
+    "file_exists",
+    "file_append",
+    "time_millis",
+    "assertEqual",
     "try",
     "catch",
     "throw",
@@ -309,6 +315,9 @@ impl From<TypeAnnotation> for Type {
                 Type::Union(types.into_iter().map(|t| t.into()).collect()).normalized()
             }
             TypeAnnotation::TypeVar(name) => Type::Generic(name),
+            // Dynamic arrays don't track an element type.
+            TypeAnnotation::List(_) => Type::DynamicArray,
+            TypeAnnotation::Any => Type::Any,
         }
     }
 }
@@ -571,6 +580,40 @@ impl TypeEnv {
             Type::Function(vec![Type::String], Box::new(Type::Any)),
         );
 
+        // Randomness, files and time (used by the standard library modules)
+        self.builtins.insert(
+            "random_float".to_string(),
+            Type::Function(vec![], Box::new(Type::Float)),
+        );
+        self.builtins.insert(
+            "file_exists".to_string(),
+            Type::Function(vec![Type::String], Box::new(Type::Boolean)),
+        );
+        self.builtins.insert(
+            "file_append".to_string(),
+            Type::Function(vec![Type::String, Type::String], Box::new(Type::Nil)),
+        );
+        self.builtins.insert(
+            "time_millis".to_string(),
+            Type::Function(vec![], Box::new(Type::Integer)),
+        );
+
+        // Testing
+        self.builtins.insert(
+            "assert".to_string(),
+            Type::Function(
+                vec![Type::Any, make_optional_param_type(Type::String)],
+                Box::new(Type::Nil),
+            ),
+        );
+        self.builtins.insert(
+            "assertEqual".to_string(),
+            Type::Function(
+                vec![Type::Any, Type::Any, make_optional_param_type(Type::String)],
+                Box::new(Type::Nil),
+            ),
+        );
+
         // Environment variables
         self.builtins.insert(
             "getEnv".to_string(),
@@ -696,6 +739,86 @@ pub fn check_program_with_main(
         check_statement(stmt, env, main_file)?;
     }
     Ok(())
+}
+
+/// The declared return type when there is one (checking the body agrees), else the
+/// inferred one.
+fn resolve_return_type(
+    inferred: Type,
+    declared: &Option<TypeAnnotation>,
+    what: &str,
+) -> Result<Type, String> {
+    let Some(annotation) = declared else {
+        return Ok(inferred);
+    };
+    let declared_ty = Type::from(annotation.clone());
+    if inferred.is_compatible_with(&declared_ty) {
+        Ok(declared_ty)
+    } else {
+        Err(format!(
+            "{what} is declared to return {} but returns {}",
+            declared_ty.describe(),
+            inferred.describe()
+        ))
+    }
+}
+
+/// Types of the array methods that work on fixed and dynamic arrays (map, filter, ...).
+/// `None` when `method` isn't one of them or `obj` isn't an array.
+fn array_method_type(method: &str, obj: &Type, args: &[Type]) -> Option<Result<Type, String>> {
+    let element = match obj {
+        Type::Array(element) => (**element).clone(),
+        Type::DynamicArray => Type::Any,
+        _ => return None,
+    };
+    let is_callable = |t: &Type| matches!(t, Type::Function(..) | Type::Any | Type::Generic(_));
+    let expect = |count: std::ops::RangeInclusive<usize>| -> Result<(), String> {
+        if count.contains(&args.len()) {
+            Ok(())
+        } else {
+            Err(format!("{method}() got {} argument(s)", args.len()))
+        }
+    };
+    let callback = || -> Result<(), String> {
+        match args.first() {
+            Some(t) if is_callable(t) => Ok(()),
+            Some(t) => Err(format!(
+                "{method}() expects a function, got {}",
+                t.describe()
+            )),
+            None => Err(format!("{method}() expects a function")),
+        }
+    };
+    let result = match method {
+        "map" => expect(1..=1).and(callback()).map(|_| Type::DynamicArray),
+        "filter" => expect(1..=1).and(callback()).map(|_| Type::DynamicArray),
+        "forEach" => expect(1..=1).and(callback()).map(|_| Type::Nil),
+        "reduce" => expect(1..=2).and(callback()).map(|_| Type::Any),
+        "find" => expect(1..=1)
+            .and(callback())
+            .map(|_| Type::Union(vec![element.clone(), Type::Nil]).normalized()),
+        "findIndex" => expect(1..=1).and(callback()).map(|_| Type::Integer),
+        "some" | "every" => expect(1..=1).and(callback()).map(|_| Type::Boolean),
+        "contains" => expect(1..=1).map(|_| Type::Boolean),
+        "indexOf" => expect(1..=1).map(|_| Type::Integer),
+        "join" => expect(0..=1).and_then(|_| match args.first() {
+            None | Some(Type::String | Type::Any) => Ok(Type::String),
+            Some(t) => Err(format!(
+                "join() separator must be a String, got {}",
+                t.describe()
+            )),
+        }),
+        "sort" => expect(0..=1).and_then(|_| match args.first() {
+            None => Ok(obj.clone()),
+            Some(t) if is_callable(t) => Ok(obj.clone()),
+            Some(t) => Err(format!(
+                "sort() comparator must be a function, got {}",
+                t.describe()
+            )),
+        }),
+        _ => return None,
+    };
+    Some(result)
 }
 
 /// Parameter names as written in the declaration (`x` or `x?`).
@@ -1010,6 +1133,7 @@ fn check_statement(stmt: &Stmt, env: &mut TypeEnv, main_file: Option<&Path>) -> 
             name,
             parameters,
             body,
+            return_type: declared_return,
             ..
         } => {
             // Create function type with explicit parameter types
@@ -1059,12 +1183,16 @@ fn check_statement(stmt: &Stmt, env: &mut TypeEnv, main_file: Option<&Path>) -> 
                 fn_env.declare_var(&param.name, param_type)?;
             }
 
-            // Allow recursion: inside its own body the function's return type is unknown.
+            // Allow recursion: inside its own body the function's return type is the declared
+            // one, or unknown until the body has been checked.
+            let declared = declared_return.clone().map(Type::from).unwrap_or(Type::Any);
             fn_env.functions.insert(
                 name.clone(),
-                Type::Function(param_types.clone(), Box::new(Type::Any)),
+                Type::Function(param_types.clone(), Box::new(declared)),
             );
-            let return_type = check_function_body(&mut fn_env, body, main_file)?;
+            let inferred = check_function_body(&mut fn_env, body, main_file)?;
+            let return_type =
+                resolve_return_type(inferred, declared_return, &format!("Function '{name}'"))?;
 
             let fn_ty = Type::Function(param_types, Box::new(return_type));
             env.declare_fn(name, fn_ty)?;
@@ -1177,6 +1305,7 @@ fn check_statement(stmt: &Stmt, env: &mut TypeEnv, main_file: Option<&Path>) -> 
                     name: method_name,
                     parameters,
                     body,
+                    return_type: declared_return,
                     ..
                 } = m
                 else {
@@ -1230,7 +1359,12 @@ fn check_statement(stmt: &Stmt, env: &mut TypeEnv, main_file: Option<&Path>) -> 
                         method_name.clone(),
                         Type::Function(param_types.clone(), Box::new(Type::Any)),
                     );
-                let return_type = check_function_body(&mut fn_env, body, main_file)?;
+                let inferred = check_function_body(&mut fn_env, body, main_file)?;
+                let return_type = resolve_return_type(
+                    inferred,
+                    declared_return,
+                    &format!("Method '{name}.{method_name}'"),
+                )?;
                 let fn_ty = Type::Function(param_types, Box::new(return_type));
                 env.class_methods
                     .entry(name.clone())
@@ -1528,6 +1662,32 @@ fn check_expression(expr: &Expr, env: &mut TypeEnv) -> Result<Type, String> {
             }
         }
 
+        Expr::ObjectLiteral(fields) => {
+            for (_, value) in fields {
+                check_expression(value, env)?;
+            }
+            Ok(Type::Object)
+        }
+        Expr::Lambda {
+            parameters,
+            return_type,
+            body,
+        } => {
+            if let Some(param) = parameters.iter().find(|p| p.type_annotation.is_none()) {
+                return Err(format!(
+                    "Parameter '{}' must have an explicit type annotation",
+                    param.name
+                ));
+            }
+            let param_types = declared_param_types(parameters);
+            let mut fn_env = TypeEnv::new_function_scope(env);
+            for (param, ty) in parameters.iter().zip(&param_types) {
+                fn_env.declare_var(&param.name, ty.clone())?;
+            }
+            let inferred = check_function_body(&mut fn_env, body, None)?;
+            let ret = resolve_return_type(inferred, return_type, "Anonymous function")?;
+            Ok(Type::Function(param_types, Box::new(ret)))
+        }
         Expr::Field {
             object,
             name,
@@ -1648,6 +1808,9 @@ fn check_expression(expr: &Expr, env: &mut TypeEnv) -> Result<Type, String> {
             if obj_ty == Type::Any {
                 // Receiver type unknown until runtime; arguments were still checked above.
                 return Ok(Type::Any);
+            }
+            if let Some(result) = array_method_type(method, &obj_ty, &arg_tys) {
+                return result.map_err(|e| format!("{e} at line {line} column {column}"));
             }
 
             if let Type::Instance(cname) = &obj_ty {
@@ -1964,6 +2127,7 @@ fn check_expression(expr: &Expr, env: &mut TypeEnv) -> Result<Type, String> {
             }
             match &aty {
                 Type::Array(inner) => Ok((**inner).clone()),
+                Type::String => Ok(Type::String), // a character
                 // Dynamic arrays are heterogeneous; element types are only known at runtime.
                 Type::DynamicArray | Type::Any => Ok(Type::Any),
                 Type::Union(types) => {
@@ -2400,6 +2564,9 @@ fn check_method_call(
     obj_type: &Type,
     arg_types: &[Type],
 ) -> Result<Type, String> {
+    if let Some(result) = array_method_type(method_name, obj_type, arg_types) {
+        return result;
+    }
     match (method_name, obj_type) {
         // Array methods
         ("length", Type::Array(_) | Type::DynamicArray | Type::String) => {

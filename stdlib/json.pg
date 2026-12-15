@@ -1,0 +1,45 @@
+/** JSON helpers. Import with: get { parseOr, getPath } from json; */
+
+/** Parse JSON text; throws for invalid JSON. */
+pub function parse(text: String) {
+    return JSON_parse(text);
+}
+
+/** Parse JSON text, or return `fallback` if it is not valid JSON. */
+pub function parseOr(text: String, fallback: Any) {
+    try {
+        return JSON_parse(text);
+    } catch (e) {
+        return fallback;
+    }
+}
+
+/** A value as compact JSON text. */
+pub function stringify(value: Any) {
+    return JSON_stringify(value);
+}
+
+/** A value as indented, readable JSON text. */
+pub function pretty(value: Any) {
+    return JSON_stringify_pretty(value);
+}
+
+/** Follow a dotted path such as "user.address.city" or "items.0.name"; nil if any part is missing. */
+pub function getPath(value: Any, path: String) {
+    let current = value;
+    for (part in path.split(".")) {
+        if (current == nil) {
+            return nil;
+        }
+        try {
+            current = current[part.toInt()];   // array index
+        } catch (e) {
+            try {
+                current = current.get(part);    // object key
+            } catch (e2) {
+                return nil;
+            }
+        }
+    }
+    return current;
+}

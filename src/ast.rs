@@ -12,6 +12,10 @@ pub enum TypeAnnotation {
     /// Generic type variable (e.g. `T` in `function id<T>(x: T) { ... }`).
     TypeVar(String),
     Union(Vec<TypeAnnotation>), // Union types: Type1 | Type2
+    /// Any value (checked only at runtime): `Any`
+    Any,
+    /// A dynamic array `{...}`: `list` or `list<T>` (element type not enforced).
+    List(Option<Box<TypeAnnotation>>),
 }
 
 // Function parameter with optional type annotation
@@ -68,6 +72,14 @@ pub enum Expr {
         line: usize,      // Line number of the assignment
         column: usize,    // Column number of the assignment
     },
+    /// Anonymous function: `function(x: Integer): Integer { return x * 2; }`
+    Lambda {
+        parameters: Vec<FunctionParameter>,
+        return_type: Option<TypeAnnotation>,
+        body: Box<Stmt>,
+    },
+    /// Object literal: `{name: "Ada", "age": 36}`
+    ObjectLiteral(Vec<(String, Expr)>),
     /// Field read: `obj.name` (nil when the object has no such key).
     Field {
         object: Box<Expr>,
@@ -216,11 +228,12 @@ pub enum Stmt {
         initializer: Option<Expr>,               // Optional initializer expression
     },
     FunctionDeclaration {
-        pub_flag: bool,                     // Whether the function is public
-        name: String,                       // Name of the function
-        generics: Vec<String>,              // Generic type parameters (e.g. T, U)
-        parameters: Vec<FunctionParameter>, // Parameter names with type annotations
-        body: Box<Stmt>,                    // Function body
+        pub_flag: bool,                      // Whether the function is public
+        name: String,                        // Name of the function
+        generics: Vec<String>,               // Generic type parameters (e.g. T, U)
+        parameters: Vec<FunctionParameter>,  // Parameter names with type annotations
+        return_type: Option<TypeAnnotation>, // Optional `: Type` after the parameters
+        body: Box<Stmt>,                     // Function body
     },
     Block(Vec<Stmt>), // Block statement (a sequence of statements)
     /// `for (item in iterable) body`: arrays (elements), strings (characters), objects (keys)

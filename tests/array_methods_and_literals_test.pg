@@ -1,0 +1,64 @@
+// Array methods with callbacks, anonymous functions, return-type annotations,
+// list<T> parameters, object literals and string indexing.
+
+function square(x: Integer): Integer { return x * x; }
+let isEven = function(n: Integer): Boolean { return n % 2 == 0; };
+
+let squares = {1, 2, 3}.map(square);
+if (squares[2] != 9) { __assert_fail(); }
+
+let evensPlusOne = {1, 2, 3, 4, 5, 6}.filter(isEven).map(function(n: Integer) { return n + 1; });
+if (evensPlusOne.join(",") != "3,5,7") { __assert_fail(); }
+
+let labelled = {"a", "b"}.map(function(s: String, i: Integer) { return s + i; });
+if (labelled[1] != "b1") { __assert_fail(); }
+
+let sum = {1, 2, 3}.reduce(function(acc: Integer, n: Integer) { return acc + n; }, 10);
+if (sum != 16) { __assert_fail(); }
+
+let nums = {5, 12, 8};
+let big = function(n: Integer) { return n > 10; };
+if (nums.find(big) != 12 || nums.findIndex(big) != 1) { __assert_fail(); }
+if (nums.find(function(n: Integer) { return n > 99; }) != nil) { __assert_fail(); }
+if (!nums.some(isEven) || nums.every(isEven)) { __assert_fail(); }
+if (!nums.contains(8) || nums.indexOf(99) != -1) { __assert_fail(); }
+
+let sorted = {3, 1, 2};
+sorted.sort();
+if (sorted.join("") != "123") { __assert_fail(); }
+sorted.sort(function(a: Integer, b: Integer) { return b - a; });
+if (sorted.join("") != "321") { __assert_fail(); }
+let fixed = [3, 1, 2];
+let fixedSorted = fixed.sort();            // fixed arrays: a sorted copy
+if (fixed[0] != 3 || fixedSorted[0] != 1) { __assert_fail(); }
+
+let total = 0;
+let values = {1, 2, 3};
+values.forEach(function(n: Integer) { total += n; });
+if (total != 6) { __assert_fail(); }
+
+// Closures as callbacks
+function multiplier(k: Integer) {
+    return function(n: Integer) { return n * k; };
+}
+if ({1, 2}.map(multiplier(3)).join(",") != "3,6") { __assert_fail(); }
+
+// list<T> parameters accept dynamic arrays
+function appendTo(items: list<int>, extra: Integer): list<int> {
+    items.push(extra);
+    return items;
+}
+if (appendTo({1}, 2).length() != 2) { __assert_fail(); }
+
+// Object literals
+let person = {name: "Ada", "age": 36};
+person.age += 1;
+if (person.name != "Ada" || person.age != 37) { __assert_fail(); }
+let config = {db: {host: "local", port: 5432}, tags: {"a", "b"},};
+if (config.db.port != 5432 || config.tags.length() != 2) { __assert_fail(); }
+
+// Strings can be indexed (characters, not bytes)
+let word = "héllo";
+if (word[1] != "é" || word[4] != "o") { __assert_fail(); }
+
+printLn "Array methods and literals test completed!";

@@ -12,6 +12,7 @@ mod parser; // Handles parsing tokens into AST
 mod interpreter; // Handles interpreting/executing the AST
                  // Import the update module
 mod builtins;
+mod formatter; // `pidgin fmt`
 mod repl; // Interactive REPL
 mod update; // Handles compiler updates // Handles built-in functions
 use crate::interpreter::Interpreter;
@@ -46,6 +47,31 @@ fn restore_default_sigpipe() {
 
 /// Parse argv and dispatch. Returns `None` after handling help/version/update/REPL without error.
 fn parse_and_run_cli(args: &[String]) -> Option<Result<(), String>> {
+    // Subcommands with their own flags
+    match args.get(1).map(String::as_str) {
+        Some("fmt") => std::process::exit(formatter::run(&args[2..])),
+        Some("test") => std::process::exit(builtins::testing::run(&args[2..])),
+        Some("which") => {
+            // Where `get ... from <module>` resolves to (used by the editor extension).
+            let Some(module) = args.get(2) else {
+                return Some(Err(
+                    "Usage: pidgin which <module> [importing-file.pg]".to_string()
+                ));
+            };
+            let importer = args.get(3).map(Path::new);
+            return Some(
+                match builtins::module_path::resolve_module_file(importer, module) {
+                    Some(path) => {
+                        println!("{}", path.display());
+                        Ok(())
+                    }
+                    None => Err(format!("Module '{module}' not found")),
+                },
+            );
+        }
+        _ => {}
+    }
+
     if args.len() <= 1 {
         repl::run();
         return None;
@@ -217,6 +243,11 @@ fn print_help() {
     println!("  --tokens | --ast | --types    Show tokens, AST, or inferred types for a file");
     println!("  -h, --help                    Show this help");
     println!("  -v, --version                 Show version information");
+    println!();
+    println!("Tools:");
+    println!("  pidgin fmt [--check] [paths]  Format .pg files (comments preserved)");
+    println!("  pidgin test [--typecheck] [paths]");
+    println!("                                Run *_test.pg / test_*.pg files (default: tests/)");
     println!();
     println!("Versions:");
     println!("  pidgin update                 Update to the latest version");
