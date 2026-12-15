@@ -16,10 +16,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Install Rust
-        uses: actions-rs/toolchain@v1
-        with:
-          toolchain: stable
-          override: true
+        uses: dtolnay/rust-toolchain@stable
 
       - name: Cache dependencies
         uses: actions/cache@v4
@@ -35,33 +32,15 @@ jobs:
       - name: Build
         run: cargo build
 
-      - name: Run unit tests
+      # Runs tests/pg_programs.rs: every tests/*.pg (with and without the type checker)
+      # and every examples/*.pg.
+      - name: Run tests
         run: cargo test
-
-      - name: Run basic examples
-        run: |
-          echo "Running basic examples..."
-          cargo run examples/hello.pg
-          cargo run examples/simple.pg
-          cargo run examples/fibonacci.pg
-          echo "Basic examples completed"
 
       - name: Test debug modes
         run: |
-          echo "Testing debug modes..."
-          cargo run examples/hello.pg --tokens
-          cargo run examples/hello.pg --ast
-          echo "Debug modes tested"
+          cargo run -- examples/hello.pg --tokens
+          cargo run -- examples/hello.pg --ast
 
       - name: Test REPL functionality
-        run: |
-          echo "Testing REPL input..."
-          echo 'print "Hello from REPL";' | cargo run
-          echo "REPL test completed"
-
-      - name: Quick syntax check
-        run: |
-          echo "Checking syntax of key examples..."
-          cargo run examples/array_test.pg
-          cargo run examples/test_new_features.pg
-          echo "Syntax check completed" 
+        run: echo 'print "Hello from REPL";' | cargo run

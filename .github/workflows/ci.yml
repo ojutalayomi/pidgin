@@ -17,10 +17,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Install Rust
-        uses: actions-rs/toolchain@v1
-        with:
-          toolchain: stable
-          override: true
+        uses: dtolnay/rust-toolchain@stable
 
       - name: Cache dependencies
         uses: actions/cache@v4
@@ -52,13 +49,9 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Install Rust
-        uses: actions-rs/toolchain@v1
+        uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: stable
-          override: true
-
-      - name: Install clippy
-        run: rustup component add clippy
+          components: clippy, rustfmt
 
       - name: Run clippy
         run: cargo clippy -- -D warnings
@@ -76,10 +69,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Install Rust
-        uses: actions-rs/toolchain@v1
-        with:
-          toolchain: stable
-          override: true
+        uses: dtolnay/rust-toolchain@stable
 
       - name: Install cargo-audit
         run: cargo install cargo-audit
@@ -100,10 +90,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Install Rust
-        uses: actions-rs/toolchain@v1
-        with:
-          toolchain: stable
-          override: true
+        uses: dtolnay/rust-toolchain@stable
 
       - name: Build
         run: cargo build --release
@@ -122,10 +109,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Install Rust
-        uses: actions-rs/toolchain@v1
-        with:
-          toolchain: stable
-          override: true
+        uses: dtolnay/rust-toolchain@stable
 
       - name: Build release version
         run: cargo build --release
@@ -133,13 +117,13 @@ jobs:
       - name: Run performance benchmarks
         run: |
           echo "Running performance benchmarks..."
-          time cargo run --release examples/performance_test.pg
+          time cargo run --release tests/performance_test.pg
           echo "Performance benchmarks completed"
 
       - name: Memory usage analysis
         run: |
           echo "Analyzing memory usage..."
-          /usr/bin/time -v cargo run --release examples/performance_test.pg 2>&1 | grep "Maximum resident set size" || true
+          /usr/bin/time -v cargo run --release tests/performance_test.pg 2>&1 | grep "Maximum resident set size" || true
 
       - name: Test distribution script
         run: |

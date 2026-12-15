@@ -1,27 +1,27 @@
 // math.pg - A module with functions and variables
-// Note: Only function and variable names that start with uppercase letters can be imported
+// Note: Only names declared with `pub` can be imported by other files
 
-function Alpha() {
+pub function Alpha() {
     return 1;
 }
 
-function Beta(x, y) {
+pub function Beta(x: Integer, y: Integer) {
     return x + y;
 }
 
-function Gamma() {
+pub function Gamma() {
     return "Hello from Gamma!";
 }
 
-// These cannot be imported (lowercase)
+// Not `pub`, so it cannot be imported
 function alphabet() {
-    return "lowercase function";
+    return "private function";
 }
 
-let B = "a boy";
-let C = 42;
-let D = true;
+pub let B = "a boy";
+pub let C = 42;
+pub let D = true;
 
-// These cannot be imported (lowercase)
+// Not `pub`, so these cannot be imported
 let x = 10;
-let y = 20; 
+let y = 20;

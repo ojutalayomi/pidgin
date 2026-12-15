@@ -1,7 +1,7 @@
 // Fibonacci sequence generator
 let n = 10;
 
-function fibonacciList(n) {
+function fibonacciList(n: Integer) {
     if (n <= 0) {
         return {};
     }
@@ -22,7 +22,7 @@ function fibonacciList(n) {
     return items;
 }
 
-function printResult(method, result) {
+function printResult(method: String, result: array<int>) {
     printLn method;
     printLn result;
 }
