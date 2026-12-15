@@ -8,6 +8,8 @@ const RESERVED_KEYWORDS: &[&str] = &[
     "if",
     "else",
     "while",
+    "break",
+    "continue",
     "function",
     "return",
     "get",
@@ -923,6 +925,7 @@ fn check_statement(stmt: &Stmt, env: &mut TypeEnv, main_file: Option<&Path>) -> 
             env.declare_fn(name, fn_ty)?;
             Ok(())
         }
+        Stmt::Break | Stmt::Continue => Ok(()), // placement is checked by the parser
         Stmt::Block(statements) => {
             env.push_block();
             let result = statements
@@ -1094,6 +1097,15 @@ fn map_binop_over_unions(
     }
 }
 
+/// Types whose values are objects with fields (`obj.name`).
+fn has_fields(ty: &Type) -> bool {
+    match ty {
+        Type::Object | Type::Instance(_) | Type::Any => true,
+        Type::Union(types) => types.iter().any(has_fields),
+        _ => false,
+    }
+}
+
 /// Conditions (`if`, `while`, `for`, ternary) must be Boolean, or statically unknown.
 fn check_condition(ty: &Type, what: &str) -> Result<(), String> {
     if matches!(ty, Type::Boolean | Type::Any) {
@@ -1186,7 +1198,7 @@ fn check_expression(expr: &Expr, env: &mut TypeEnv) -> Result<Type, String> {
                         ))
                     }
                 }
-                BinaryOp::Subtract | BinaryOp::Multiply | BinaryOp::Divide => {
+                BinaryOp::Subtract | BinaryOp::Multiply | BinaryOp::Divide | BinaryOp::Modulo => {
                     let result = map_binop_over_unions(&lty, &rty, arith_scalar);
                     if let Some(out) = result {
                         if matches!(operator, BinaryOp::Divide) && out != Type::Any {
@@ -1316,6 +1328,68 @@ fn check_expression(expr: &Expr, env: &mut TypeEnv) -> Result<Type, String> {
             }
         }
 
+        Expr::Field {
+            object,
+            name,
+            line,
+            column,
+        } => {
+            let obj_ty = check_expression(object, env)?;
+            if has_fields(&obj_ty) {
+                Ok(Type::Any) // object fields can hold any value
+            } else {
+                Err(format!(
+                    "Cannot read field '{name}' of type {} (only objects have fields) at line {line} column {column}",
+                    obj_ty.describe()
+                ))
+            }
+        }
+        Expr::SetField {
+            object,
+            name,
+            value,
+            line,
+            column,
+        } => {
+            let obj_ty = check_expression(object, env)?;
+            if !has_fields(&obj_ty) {
+                return Err(format!(
+                    "Cannot set field '{name}' on type {} (only objects have fields) at line {line} column {column}",
+                    obj_ty.describe()
+                ));
+            }
+            check_expression(value, env)
+        }
+        Expr::SetIndex {
+            array,
+            index,
+            value,
+            line,
+            column,
+        } => {
+            let array_ty = check_expression(array, env)?;
+            let index_ty = check_expression(index, env)?;
+            let value_ty = check_expression(value, env)?;
+            if !matches!(index_ty, Type::Integer | Type::Any) {
+                return Err(format!(
+                    "Array index must be integer, got {} at line {line} column {column}",
+                    index_ty.describe()
+                ));
+            }
+            match &array_ty {
+                Type::DynamicArray | Type::Any => Ok(value_ty),
+                Type::Array(element) if value_ty.is_compatible_with(element) => Ok(value_ty),
+                Type::Array(element) => Err(format!(
+                    "Cannot store {} in an array of {} at line {line} column {column}",
+                    value_ty.describe(),
+                    element.describe()
+                )),
+                other => Err(format!(
+                    "Cannot index-assign into type {} at line {line} column {column}",
+                    other.describe()
+                )),
+            }
+        }
         Expr::Assignment { name, value, .. } => {
             // Handle assignment expressions
             let val_ty = check_expression(value, env)?;
@@ -2018,27 +2092,51 @@ pub fn can_compare_ordering(left: &Type, right: &Type) -> bool {
 
 /// Generate a comprehensive type report for debugging
 pub fn generate_type_report(env: &TypeEnv) -> String {
+    fn section<'a>(
+        report: &mut String,
+        title: &str,
+        entries: impl Iterator<Item = (&'a String, &'a Type)>,
+    ) {
+        let mut lines: Vec<String> = entries
+            .map(|(name, ty)| format!("  {}: {}\n", name, ty.describe()))
+            .collect();
+        lines.sort();
+        report.push_str(title);
+        lines.iter().for_each(|line| report.push_str(line));
+    }
+
     let mut report = String::new();
     report.push_str("=== Type System Report ===\n\n");
+    section(&mut report, "Variables:\n", env.vars.iter());
+    section(&mut report, "\nUser Functions:\n", env.functions.iter());
 
-    // Variables
-    report.push_str("Variables:\n");
-    for (name, ty) in &env.vars {
-        report.push_str(&format!("  {}: {}\n", name, ty.describe()));
+    // Every method callable on each class (its own and inherited), as `Class.method: type`,
+    // so editors can show return types for methods.
+    let mut methods: Vec<(String, Type)> = Vec::new();
+    for class in env.class_methods.keys() {
+        let mut names: Vec<&String> = Vec::new();
+        let mut current = Some(class.clone());
+        while let Some(name) = current {
+            if let Some(own) = env.class_methods.get(&name) {
+                names.extend(own.keys());
+            }
+            current = env.class_super.get(&name).cloned().flatten();
+        }
+        names.sort();
+        names.dedup();
+        for method in names {
+            if let Some(ty) = env.resolve_class_method(class, method) {
+                methods.push((format!("{class}.{method}"), ty));
+            }
+        }
     }
+    section(
+        &mut report,
+        "\nClass Methods:\n",
+        methods.iter().map(|(name, ty)| (name, ty)),
+    );
 
-    // Functions
-    report.push_str("\nUser Functions:\n");
-    for (name, ty) in &env.functions {
-        report.push_str(&format!("  {}: {}\n", name, ty.describe()));
-    }
-
-    // Built-ins
-    report.push_str("\nBuilt-in Functions:\n");
-    for (name, ty) in &env.builtins {
-        report.push_str(&format!("  {}: {}\n", name, ty.describe()));
-    }
-
+    section(&mut report, "\nBuilt-in Functions:\n", env.builtins.iter());
     report
 }
 

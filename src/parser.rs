@@ -11,6 +11,8 @@ pub struct Parser {
     source: String,         // Source code for error reporting
     file_path: String,      // File path for error reporting
     active_type_params: Vec<String>,
+    /// How many loops enclose the current statement (`break`/`continue` need one).
+    loop_depth: usize,
 }
 
 // Implement methods for the Parser struct
@@ -23,6 +25,7 @@ impl Parser {
             source: String::new(),
             file_path: String::new(),
             active_type_params: Vec::new(),
+            loop_depth: 0,
         }
     }
 
@@ -34,6 +37,7 @@ impl Parser {
             source,
             file_path,
             active_type_params: Vec::new(),
+            loop_depth: 0,
         }
     }
 
@@ -88,6 +92,23 @@ impl Parser {
         }
         if self.match_token(&Token::Class) {
             return self.class_declaration_with_pub(is_pub);
+        }
+        if self.match_token(&Token::Break) || self.match_token(&Token::Continue) {
+            let keyword = self.previous();
+            let (word, stmt) = if keyword.token == Token::Break {
+                ("break", Stmt::Break)
+            } else {
+                ("continue", Stmt::Continue)
+            };
+            if self.loop_depth == 0 {
+                return Err(self.error_with_context(
+                    &format!("'{word}' can only be used inside a loop"),
+                    keyword.line,
+                    keyword.column,
+                ));
+            }
+            self.consume(&Token::Semicolon, &format!("Expect ';' after '{word}'."))?;
+            return Ok(stmt);
         }
         if self.match_token(&Token::Return) {
             // Check for return statement
@@ -492,17 +513,23 @@ impl Parser {
 
         self.consume(&Token::LeftBrace, "Expect '{' before function body.")?; // Expect '{'
 
+        // A loop around the function declaration does not let its body `break`.
+        let outer_loop_depth = std::mem::replace(&mut self.loop_depth, 0);
         let mut body_statements = Vec::new(); // Store statements in the function body
-        while !self.check(&Token::RightBrace) && !self.is_at_end() {
-            // Loop until '}' or end
-            // Skip newlines in function body
-            if self.check(&Token::Newline) {
-                self.advance();
-                continue;
+        let body_result = (|| {
+            while !self.check(&Token::RightBrace) && !self.is_at_end() {
+                // Loop until '}' or end
+                // Skip newlines in function body
+                if self.check(&Token::Newline) {
+                    self.advance();
+                    continue;
+                }
+                body_statements.push(self.statement()?); // Parse and add each statement
             }
-            body_statements.push(self.statement()?); // Parse and add each statement
-        }
-        self.consume(&Token::RightBrace, "Expect '}' after function body.")?; // Expect '}'
+            self.consume(&Token::RightBrace, "Expect '}' after function body.")
+        })();
+        self.loop_depth = outer_loop_depth;
+        body_result?;
 
         self.active_type_params = prev_type_params;
 
@@ -541,8 +568,16 @@ impl Parser {
         self.consume(&Token::LeftParen, "Expect '(' after 'while'.")?; // Expect '('
         let condition = self.expression()?; // Parse the condition expression
         self.consume(&Token::RightParen, "Expect ')' after condition.")?; // Expect ')'
-        let body = Box::new(self.statement()?); // Parse the loop body
+        let body = Box::new(self.loop_body()?); // Parse the loop body
         Ok(Stmt::While { condition, body }) // Return a While statement
+    }
+
+    /// Parse a loop body, where `break` and `continue` are allowed.
+    fn loop_body(&mut self) -> Result<Stmt, String> {
+        self.loop_depth += 1;
+        let body = self.statement();
+        self.loop_depth -= 1;
+        body
     }
 
     // Parse a for statement
@@ -574,7 +609,7 @@ impl Parser {
         };
 
         self.consume(&Token::RightParen, "Expect ')' after for clause.")?; // Expect ')'
-        let body = Box::new(self.statement()?); // Parse the loop body
+        let body = Box::new(self.loop_body()?); // Parse the loop body
 
         Ok(Stmt::For {
             init,
@@ -615,25 +650,64 @@ impl Parser {
     // Parse an assignment expression
     fn assignment(&mut self) -> Result<Expr, String> {
         let expr = self.logic_or()?; // Parse a logical-or expression
-        if self.match_token(&Token::Assign) {
-            // Check for assignment
-            let _equals = self.previous(); // Get the '=' token
-            let value = self.assignment()?; // Parse the right-hand side
-            if let Expr::Identifier { name, .. } = expr {
-                let line = self.previous().line;
-                let column = self.previous().column;
-                return Ok(Expr::Assignment {
-                    name,
-                    value: Box::new(value),
+        let compound = [
+            (Token::PlusEqual, BinaryOp::Add),
+            (Token::MinusEqual, BinaryOp::Subtract),
+            (Token::StarEqual, BinaryOp::Multiply),
+            (Token::SlashEqual, BinaryOp::Divide),
+            (Token::PercentEqual, BinaryOp::Modulo),
+        ];
+        let operator = if self.match_token(&Token::Assign) {
+            Some(None)
+        } else {
+            compound
+                .into_iter()
+                .find(|(token, _)| self.match_token(token))
+                .map(|(_, op)| Some(op))
+        };
+        if let Some(compound_op) = operator {
+            let op_token = self.previous();
+            let (line, column) = (op_token.line, op_token.column);
+            let rhs = self.assignment()?; // Right-associative: a = b = c
+                                          // `target op= rhs` means `target = target op rhs`
+            let value = match compound_op {
+                Some(op) => Expr::Binary {
+                    left: Box::new(expr.clone()),
+                    operator: op,
+                    right: Box::new(rhs),
                     line,
                     column,
-                }); // Return Assignment expression
-            }
-            return Err(format!(
-                "Invalid assignment target. at line {line} column {column}",
-                line = self.previous().line,
-                column = self.previous().column
-            )); // Error if not an identifier
+                },
+                None => rhs,
+            };
+            let value = Box::new(value);
+            return match expr {
+                Expr::Identifier { name, .. } => Ok(Expr::Assignment {
+                    name,
+                    value,
+                    line,
+                    column,
+                }),
+                Expr::Index { array, index, .. } => Ok(Expr::SetIndex {
+                    array,
+                    index,
+                    value,
+                    line,
+                    column,
+                }),
+                Expr::Field { object, name, .. } => Ok(Expr::SetField {
+                    object,
+                    name,
+                    value,
+                    line,
+                    column,
+                }),
+                _ => Err(self.error_with_context(
+                    "Invalid assignment target: expected a variable, `array[index]` or `object.field`",
+                    line,
+                    column,
+                )),
+            };
         }
         // Ternary operator parsing: condition ? then : else
         if self.match_token(&Token::QuestionMark) {
@@ -764,14 +838,16 @@ impl Parser {
         let mut expr = self.unary()?; // Parse unary expression
         while self.match_token(&Token::Star)
             || self.match_token(&Token::Slash)
+            || self.match_token(&Token::Percent)
             || self.match_token(&Token::DoubleAsterisk)
         {
             let previous_token = self.previous();
             let operator = match previous_token.token {
-                Token::Star => BinaryOp::Multiply, // Map to BinaryOp::Multiply
-                Token::Slash => BinaryOp::Divide,  // Map to BinaryOp::Divide
+                Token::Star => BinaryOp::Multiply,  // Map to BinaryOp::Multiply
+                Token::Slash => BinaryOp::Divide,   // Map to BinaryOp::Divide
+                Token::Percent => BinaryOp::Modulo, // Map to BinaryOp::Modulo
                 Token::DoubleAsterisk => BinaryOp::Power, // Map to BinaryOp::Power
-                _ => unreachable!(),               // Should not happen
+                _ => unreachable!(),                // Should not happen
             };
             let right = self.unary()?; // Parse right operand
             expr = Expr::Binary {
@@ -994,7 +1070,16 @@ impl Parser {
                     }
                 };
                 self.advance(); // consume method name
-                self.consume(&Token::LeftParen, "Expect '(' after method name")?;
+                if !self.match_token(&Token::LeftParen) {
+                    // `obj.name` without parentheses reads a field
+                    expr = Expr::Field {
+                        object: Box::new(expr),
+                        name: method_name,
+                        line: method_token.line,
+                        column: method_token.column,
+                    };
+                    continue;
+                }
                 let arguments = self.call_arguments(false, "Expect ')' after method arguments")?;
                 expr = Expr::MethodCall {
                     object: Box::new(expr),

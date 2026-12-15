@@ -88,6 +88,25 @@ while (i < 5) {
 }
 ```
 
+### For Loops
+```pidgin
+for (let i = 0; i < 5; i++) {
+    printLn "Count: {}", i;
+}
+```
+
+### break and continue
+`break` leaves the innermost loop; `continue` skips to its next iteration (in a `for`
+loop the update still runs). Both are only allowed inside a loop.
+```pidgin
+let sum = 0;
+for (let i = 0; i < 100; i++) {
+    if (i % 2 == 0) { continue; }   // skip even numbers
+    if (i > 9) { break; }           // stop after 9
+    sum += i;                       // 1 + 3 + 5 + 7 + 9
+}
+```
+
 ### Ternary Operator
 ```pidgin
 let status = age >= 18 ? "adult" : "minor";
@@ -172,11 +191,17 @@ arr.remove(1);        // arr becomes {3, 2, 1}
 
 ### Array Indexing
 ```pidgin
-let arr = [10, 20, 30, 40];
+let arr = {10, 20, 30, 40};
 let first = arr[0];   // 10
 let third = arr[2];   // 30
-arr[1] = 25;          // arr becomes [10, 25, 30, 40]
+arr[1] = 25;          // arr becomes {10, 25, 30, 40}
+arr[1] += 5;          // compound assignment works too: {10, 30, 30, 40}
+
+let grid = {{1, 2}, {3, 4}};
+grid[1][0] = 30;      // nested arrays: {{1, 2}, {30, 4}}
 ```
+Element assignment works on dynamic arrays `{...}`; fixed arrays `[...]` cannot be
+changed. Assigning outside the array's length is an error.
 
 ## Object Operations
 
@@ -186,9 +211,22 @@ let person = Object("name", "John", "age", 30, "city", "New York");
 let emptyObj = Object();
 ```
 
+### Object Fields
+Read and write fields with a dot. Reading a field that does not exist gives `nil`.
+```pidgin
+let person = Object("name" => "John", "age" => 30);
+printLn person.name;           // John
+person.age += 1;               // 31
+person.city = "Boston";        // adds a new field
+let missing = person.zip;      // nil
+
+let data = JSON_parse(`{"user": {"name": "Bo"}}`);
+printLn data.user.name;        // Bo
+```
+
 ### Object Methods
 ```pidgin
-let person = {"name": "John", "age": 30};
+let person = Object("name" => "John", "age" => 30);
 
 // Get all keys
 let keys = person.keys();      // ["name", "age"]
@@ -292,6 +330,19 @@ let sum = a + b;      // 13
 let diff = a - b;     // 7
 let product = a * b;  // 30
 let quotient = a / b; // 3.333...
+let remainder = a % b; // 1 (the sign follows the left side: -10 % 3 is -1)
+let power = a ** 2;   // 100
+```
+
+### Assignment Operators
+```pidgin
+let x = 10;
+x += 5;   // 15
+x -= 3;   // 12
+x *= 2;   // 24
+x /= 4;   // 6
+x %= 4;   // 2
+x++;      // 3   (x-- decrements; ++x / --x return the new value)
 ```
 
 ### Comparison Operators

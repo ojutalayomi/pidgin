@@ -85,6 +85,9 @@ pub fn load_module(
             ControlFlow::TailRecursive(_) => {
                 return Err("Tail-return not allowed at module level".to_string());
             }
+            ControlFlow::Break | ControlFlow::Continue => {
+                return Err("`break`/`continue` can only be used inside a loop".to_string());
+            }
             ControlFlow::None => continue,
         }
     }

@@ -1,0 +1,7 @@
+// `break` outside a loop is a parse error, including inside a function declared in a loop.
+while (true) {
+    function helper() {
+        break;
+    }
+    break;
+}

@@ -37,12 +37,13 @@ sudo ./install.sh
 
 ### Core Language Features
 - **Variables**: `let x = 10;`
-- **Arithmetic**: `+`, `-`, `*`, `/`
+- **Arithmetic**: `+`, `-`, `*`, `/`, `%`, `**`, and `+=`, `-=`, `*=`, `/=`, `%=`
 - **Comparisons**: `==`, `!=`, `<`, `>`, `<=`, `>=` (numbers, and strings alphabetically)
 - **Logical operators**: `&&`, `||` (short-circuiting) and `!`
 - **Increment/decrement**: `x++`, `++x`, `x--`, `--x` (update the variable)
 - **Conditionals**: `if`, `else`
-- **Loops**: `while`
+- **Loops**: `while`, `for`, with `break` and `continue`
+- **Element and field assignment**: `list[i] = x`, `obj.name = x`, and reading `obj.name`
 - **String concatenation**: `"Hello " + "World"`
 - **Comments**: `// line comment`, `# line comment`, `/* block */`, `/** block **/`
 - **Print statements**: `print "Hello, World!";`

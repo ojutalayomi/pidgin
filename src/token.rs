@@ -11,6 +11,12 @@ pub enum Token {
     Minus,        // '-' operator token
     Star,         // '*' operator token
     Slash,        // '/' operator token
+    Percent,      // '%' remainder operator token
+    PlusEqual,    // '+=' compound assignment
+    MinusEqual,   // '-=' compound assignment
+    StarEqual,    // '*=' compound assignment
+    SlashEqual,   // '/=' compound assignment
+    PercentEqual, // '%=' compound assignment
     Assign,       // '=' assignment operator token
     Equal,        // '==' equality operator token
     NotEqual,     // '!=' not-equal operator token
@@ -27,6 +33,7 @@ pub enum Token {
     While,    // 'while' keyword token
     For,      // 'for' keyword token
     Break,    // 'break' keyword
+    Continue, // 'continue' keyword
     Print,    // 'print' keyword token
     PrintLn,  // 'printLn' keyword token
     PrintErr, // 'printErr' keyword token

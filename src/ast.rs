@@ -68,6 +68,29 @@ pub enum Expr {
         line: usize,      // Line number of the assignment
         column: usize,    // Column number of the assignment
     },
+    /// Field read: `obj.name` (nil when the object has no such key).
+    Field {
+        object: Box<Expr>,
+        name: String,
+        line: usize,
+        column: usize,
+    },
+    /// Element assignment: `arr[index] = value` (the array is updated in place).
+    SetIndex {
+        array: Box<Expr>,
+        index: Box<Expr>,
+        value: Box<Expr>,
+        line: usize,
+        column: usize,
+    },
+    /// Field assignment: `obj.name = value` (the object is updated in place).
+    SetField {
+        object: Box<Expr>,
+        name: String,
+        value: Box<Expr>,
+        line: usize,
+        column: usize,
+    },
     MethodCall {
         object: Box<Expr>,
         method: String,
@@ -134,6 +157,7 @@ pub enum BinaryOp {
     Greater,      // Greater-than operator
     LessEqual,    // Less-than-or-equal operator
     GreaterEqual, // Greater-than-or-equal operator
+    Modulo,       // Remainder operator (%)
     And,          // Logical and (&&), short-circuiting
     Or,           // Logical or (||), short-circuiting
 }
@@ -199,6 +223,8 @@ pub enum Stmt {
         body: Box<Stmt>,                    // Function body
     },
     Block(Vec<Stmt>), // Block statement (a sequence of statements)
+    Break,            // `break;` — leave the innermost loop
+    Continue,         // `continue;` — next iteration of the innermost loop
     If {
         condition: Expr,                // Condition expression for the if statement
         then_branch: Box<Stmt>,         // Statement to execute if condition is true

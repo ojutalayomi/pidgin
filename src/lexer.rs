@@ -85,6 +85,9 @@ impl Lexer {
                     if self.current_char() == '*' {
                         self.advance();
                         tokens.push(TokenInfo::new(Token::DoubleAsterisk, line, column));
+                    } else if self.current_char() == '=' {
+                        self.advance();
+                        tokens.push(TokenInfo::new(Token::StarEqual, line, column));
                     } else {
                         tokens.push(TokenInfo::new(Token::Star, line, column));
                     }
@@ -99,6 +102,9 @@ impl Lexer {
                     if self.current_char() == '+' {
                         self.advance();
                         tokens.push(TokenInfo::new(Token::DoublePlus, line, column));
+                    } else if self.current_char() == '=' {
+                        self.advance();
+                        tokens.push(TokenInfo::new(Token::PlusEqual, line, column));
                     } else {
                         tokens.push(TokenInfo::new(Token::Plus, line, column));
                     }
@@ -112,6 +118,9 @@ impl Lexer {
                     } else if self.current_char() == '-' {
                         self.advance();
                         tokens.push(TokenInfo::new(Token::DoubleMinus, line, column));
+                    } else if self.current_char() == '=' {
+                        self.advance();
+                        tokens.push(TokenInfo::new(Token::MinusEqual, line, column));
                     } else {
                         // Add a Minus token
                         tokens.push(TokenInfo::new(Token::Minus, line, column));
@@ -120,6 +129,15 @@ impl Lexer {
                 '.' => {
                     self.advance();
                     tokens.push(TokenInfo::new(Token::Dot, line, column)); // Add a Dot token
+                }
+                '%' => {
+                    self.advance();
+                    if self.current_char() == '=' {
+                        self.advance();
+                        tokens.push(TokenInfo::new(Token::PercentEqual, line, column));
+                    } else {
+                        tokens.push(TokenInfo::new(Token::Percent, line, column));
+                    }
                 }
                 '#' => {
                     self.advance();
@@ -140,6 +158,9 @@ impl Lexer {
                         // Block comment: /* ... */ (also matches /** ... **/)
                         self.advance(); // consume opening '*'
                         self.skip_block_comment(line, column)?;
+                    } else if self.current_char() == '=' {
+                        self.advance();
+                        tokens.push(TokenInfo::new(Token::SlashEqual, line, column));
                     } else {
                         tokens.push(TokenInfo::new(Token::Slash, line, column));
                         // Add a Slash token
@@ -477,6 +498,7 @@ impl Lexer {
                     "while" => Token::While,       // while keyword
                     "for" => Token::For,           // for keyword
                     "break" => Token::Break,       // break keyword
+                    "continue" => Token::Continue, // continue keyword
                     "print" => Token::Print,       // print keyword
                     "function" => Token::Function, // function keyword
                     "class" => Token::Class,       // class keyword

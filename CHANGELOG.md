@@ -2,6 +2,19 @@
 
 All notable changes to the Pidgin Compiler project will be documented in this file.
 
+## [0.2.6] - 2026-12-15
+
+### Added
+- `break` and `continue` in `while` and `for` loops (a parse error outside a loop)
+- `%` remainder operator, and compound assignment `+=`, `-=`, `*=`, `/=`, `%=`
+- Element assignment `list[i] = x` (also nested: `grid[i][j] = x`) on dynamic arrays
+- Field access `obj.name` (missing fields are `nil`) and field assignment `obj.name = x`, including nested `a.b.c = x`
+- `pidgin --types` reports class methods (`Class.method: fn(...) -> T`, including inherited ones) and lists every section in sorted order
+- VS Code extension 0.0.14: highlighting for `for`, `continue`, `%` and compound operators; `break`/`continue` completions and hover docs; function and method hovers show the return type inferred by the compiler (previously a guess from the first literal `return`, often `Any`)
+
+### Fixed
+- Language reference examples that assigned into a fixed array and used `{"key": value}` as an object
+
 ## [0.2.5] - 2026-12-15
 
 ### Fixed

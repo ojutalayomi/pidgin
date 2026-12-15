@@ -19,6 +19,10 @@ pub enum ControlFlow {
     Return(Value),
     /// Self-tail call: callee has already evaluated argument values for the enclosing function.
     TailRecursive(Vec<Value>),
+    /// `break;` — leave the innermost loop (the parser only allows it inside loops)
+    Break,
+    /// `continue;` — skip to the next iteration of the innermost loop
+    Continue,
 }
 
 #[allow(dead_code)]
@@ -396,6 +400,11 @@ impl Interpreter {
                     self.call_stack.pop();
                     return Ok(Value::Nil);
                 }
+                // The parser rejects these outside loops; this is a safety net.
+                Ok(ControlFlow::Break | ControlFlow::Continue) => {
+                    self.call_stack.pop();
+                    return Err("`break`/`continue` can only be used inside a loop".to_string());
+                }
                 Err(e) => {
                     self.call_stack.pop();
                     return Err(e);
@@ -463,6 +472,71 @@ impl Interpreter {
         }
     }
 
+    /// Convert a numeric index to a slot in an array of length `len`.
+    fn array_slot(index: f64, len: usize) -> Result<usize, String> {
+        if index < 0.0 || index.fract() != 0.0 || index as usize >= len {
+            return Err(format!(
+                "Index {index} out of bounds for array of length {len}"
+            ));
+        }
+        Ok(index as usize)
+    }
+
+    /// Write `value` back into the place `target` names, so `a[i] = x`, `o.f = x`,
+    /// `a[i][j] = x` and `o.f[i] = x` update the variable they start from.
+    fn store_into(&mut self, target: &Expr, value: Value) -> Result<(), String> {
+        match target {
+            Expr::Identifier { name, .. } => {
+                self.assign_var(name, value);
+                Ok(())
+            }
+            Expr::This { .. } => match self.call_stack.last_mut() {
+                // Same scope as this.set(...): the method's own `this`.
+                Some(frame) if frame.contains_key("this") => {
+                    frame.insert("this".to_string(), value);
+                    Ok(())
+                }
+                _ => Err("`this` can only be used inside a class method".to_string()),
+            },
+            Expr::Index { array, index, .. } => {
+                let idx = self.evaluate_expr(index)?;
+                let updated = match (self.evaluate_expr(array)?, idx) {
+                    (Value::DynamicArray(mut items), Value::Number(i)) => {
+                        let slot = Self::array_slot(i, items.len())?;
+                        items[slot] = value;
+                        Value::DynamicArray(items)
+                    }
+                    (other, _) => {
+                        return Err(format!(
+                            "Cannot index-assign into {} (only dynamic arrays)",
+                            other.type_name()
+                        ))
+                    }
+                };
+                self.store_into(array, updated)
+            }
+            Expr::Field { object, name, .. } => {
+                let updated = match self.evaluate_expr(object)? {
+                    Value::Object(mut map) => {
+                        map.insert(name.clone(), value);
+                        Value::Object(map)
+                    }
+                    other => {
+                        return Err(format!(
+                            "Cannot set field '{name}' on {} (only objects have fields)",
+                            other.type_name()
+                        ))
+                    }
+                };
+                self.store_into(object, updated)
+            }
+            _ => Err(
+                "Invalid assignment target: expected a variable, `array[index]` or `object.field`"
+                    .to_string(),
+            ),
+        }
+    }
+
     /// Point error messages at new source text (the REPL calls this for each entry).
     pub(crate) fn set_source(&mut self, source: String, file_path: String) {
         self.source = source;
@@ -501,6 +575,9 @@ impl Interpreter {
                 }
                 ControlFlow::TailRecursive(_) => {
                     return Err("Tail-return may only appear inside a user function.".to_string());
+                }
+                ControlFlow::Break | ControlFlow::Continue => {
+                    return Err("`break`/`continue` can only be used inside a loop".to_string())
                 }
                 ControlFlow::None => continue,
             }
@@ -590,17 +667,16 @@ impl Interpreter {
             }
             Stmt::Block(statements) => {
                 for stmt in statements {
+                    // Return / break / continue stop the block and propagate outward
                     match self.execute_stmt(stmt)? {
-                        // Execute each statement in the block
-                        ControlFlow::Return(value) => return Ok(ControlFlow::Return(value)),
-                        ControlFlow::TailRecursive(argv) => {
-                            return Ok(ControlFlow::TailRecursive(argv));
-                        }
                         ControlFlow::None => continue,
+                        flow => return Ok(flow),
                     }
                 }
                 Ok(ControlFlow::None)
             }
+            Stmt::Break => Ok(ControlFlow::Break),
+            Stmt::Continue => Ok(ControlFlow::Continue),
             Stmt::If {
                 condition,
                 then_branch,
@@ -628,7 +704,8 @@ impl Interpreter {
                         ControlFlow::TailRecursive(argv) => {
                             return Ok(ControlFlow::TailRecursive(argv));
                         }
-                        ControlFlow::None => continue,
+                        ControlFlow::Break => break,
+                        ControlFlow::None | ControlFlow::Continue => continue,
                     }
                 }
                 Ok(ControlFlow::None)
@@ -660,7 +737,9 @@ impl Interpreter {
                         ControlFlow::TailRecursive(argv) => {
                             return Ok(ControlFlow::TailRecursive(argv));
                         }
-                        ControlFlow::None => {}
+                        ControlFlow::Break => break,
+                        // `continue` still runs the update expression
+                        ControlFlow::None | ControlFlow::Continue => {}
                     }
 
                     // Execute update if present
@@ -849,6 +928,9 @@ impl Interpreter {
                                     .to_string())
                             }
                             ControlFlow::None => Ok(Value::Nil),
+                            ControlFlow::Break | ControlFlow::Continue => {
+                                Err("`break`/`continue` can only be used inside a loop".to_string())
+                            }
                         };
                     }
                     other => {
@@ -1618,6 +1700,18 @@ impl Interpreter {
                             Err(format!("Invalid operands for division: {left_val:?} / {right_val:?} at line {line} column {column}"))
                         }
                     },
+                    BinaryOp::Modulo => match (left_val, right_val) {
+                        (Value::Number(a), Value::Number(b)) => {
+                            if *b == 0.0 {
+                                Err("Modulo by zero".to_string())
+                            } else {
+                                Ok(Value::Number(a % b)) // sign follows the left operand
+                            }
+                        }
+                        _ => {
+                            Err(format!("Invalid operands for remainder: {left_val:?} % {right_val:?} at line {line} column {column}"))
+                        }
+                    },
                     BinaryOp::Power => match (left_val, right_val) {
                         (Value::Number(a), Value::Number(b)) => {
                             Ok(Value::Number(a.powf(*b))) // Exponentiation
@@ -1703,6 +1797,71 @@ impl Interpreter {
             Expr::Assignment { name, value, .. } => {
                 let val = self.evaluate_expr(value)?;
                 self.assign_var(name, val.clone());
+                Ok(val)
+            }
+            Expr::Field { object, name, .. } => match self.evaluate_expr(object)? {
+                Value::Object(map) => Ok(map.get(name).cloned().unwrap_or(Value::Nil)),
+                other => Err(format!(
+                    "Cannot read field '{name}' of {} (only objects have fields)",
+                    other.type_name()
+                )),
+            },
+            Expr::SetIndex {
+                array,
+                index,
+                value,
+                ..
+            } => {
+                let val = self.evaluate_expr(value)?;
+                let idx = self.evaluate_expr(index)?;
+                let updated = match (self.evaluate_expr(array)?, idx) {
+                    (Value::DynamicArray(mut items), Value::Number(i)) => {
+                        let slot = Self::array_slot(i, items.len())?;
+                        items[slot] = val.clone();
+                        Value::DynamicArray(items)
+                    }
+                    (Value::FixedArray(_), _) => {
+                        return Err(
+                            "Cannot assign to an element of a fixed array [...]; use a dynamic array {...}"
+                                .to_string(),
+                        )
+                    }
+                    (Value::DynamicArray(_), other) => {
+                        return Err(format!(
+                            "Array index must be a number, got {}",
+                            other.type_name()
+                        ))
+                    }
+                    (other, _) => {
+                        return Err(format!(
+                            "Cannot index-assign into {} (only dynamic arrays)",
+                            other.type_name()
+                        ))
+                    }
+                };
+                self.store_into(array, updated)?;
+                Ok(val)
+            }
+            Expr::SetField {
+                object,
+                name,
+                value,
+                ..
+            } => {
+                let val = self.evaluate_expr(value)?;
+                let updated = match self.evaluate_expr(object)? {
+                    Value::Object(mut map) => {
+                        map.insert(name.clone(), val.clone());
+                        Value::Object(map)
+                    }
+                    other => {
+                        return Err(format!(
+                            "Cannot set field '{name}' on {} (only objects have fields)",
+                            other.type_name()
+                        ))
+                    }
+                };
+                self.store_into(object, updated)?;
                 Ok(val)
             }
             Expr::MethodCall {
@@ -1874,6 +2033,9 @@ impl Interpreter {
                                     .to_string())
                             }
                             ControlFlow::None => Ok(Value::Nil),
+                            ControlFlow::Break | ControlFlow::Continue => {
+                                Err("`break`/`continue` can only be used inside a loop".to_string())
+                            }
                         }
                     }
                     other => Err(format!(

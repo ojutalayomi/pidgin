@@ -1,0 +1,85 @@
+// break/continue, %, compound assignment, a[i] = x and obj.field.
+
+// --- break / continue ---
+let i = 0;
+while (true) {
+    i++;
+    if (i == 4) { break; }
+}
+if (i != 4) { __assert_fail(); }
+
+let oddSum = 0;
+for (let k = 0; k < 6; k++) {
+    if (k % 2 == 0) { continue; }   // continue still runs k++
+    oddSum += k;
+}
+if (oddSum != 9) { __assert_fail(); }
+
+// break only leaves the innermost loop
+let inner = 0;
+for (let a = 0; a < 3; a++) {
+    for (let b = 0; b < 10; b++) {
+        if (b == 2) { break; }
+        inner++;
+    }
+}
+if (inner != 6) { __assert_fail(); }
+
+function firstOver(limit: Integer) {
+    for (let n = 0; n < 100; n++) {
+        if (n * n > limit) { return n; }
+    }
+    return -1;
+}
+if (firstOver(50) != 8) { __assert_fail(); }
+
+// --- % ---
+if (7 % 3 != 1) { __assert_fail(); }
+if (-7 % 3 != -1) { __assert_fail(); }
+if (1 + 7 % 4 * 2 != 7) { __assert_fail(); }
+
+// --- compound assignment ---
+let x = 10;
+x += 5;
+x -= 3;
+x *= 2;
+x /= 4;
+x %= 4;
+if (x != 2) { __assert_fail(); }
+let s = "ab";
+s += "cd";
+if (s != "abcd") { __assert_fail(); }
+
+let total = 0;
+function add(n: Integer) { total += n; }
+add(3);
+add(4);
+if (total != 7) { __assert_fail(); }
+
+// --- a[i] = x ---
+let list = {1, 2, 3};
+list[0] = 9;
+list[1] += 10;
+if (list[0] != 9 || list[1] != 12) { __assert_fail(); }
+let grid = {{1, 2}, {3, 4}};
+grid[1][0] = 30;
+if (grid[1][0] != 30 || grid[0][0] != 1) { __assert_fail(); }
+let marks = {0, 0};
+function mark(at: Integer) { marks[at] = 1; }
+mark(1);
+if (marks[1] != 1) { __assert_fail(); }
+
+// --- obj.field ---
+let person = Object("name" => "Ada", "age" => 36);
+if (person.name != "Ada") { __assert_fail(); }
+if (person.missing != nil) { __assert_fail(); }
+person.city = "Lagos";
+person.age += 1;
+if (person.city != "Lagos" || person.age != 37) { __assert_fail(); }
+let config = Object("db", Object("port", 5432));
+config.db.port = 6543;
+if (config.db.port != 6543) { __assert_fail(); }
+let data = JSON_parse(`{"user":{"name":"Bo"}}`);
+if (data.user.name != "Bo") { __assert_fail(); }
+
+printLn "Loops and assignment test completed!";
