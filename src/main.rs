@@ -21,6 +21,7 @@ use std::path::Path;
 
 // The main entry point of the program
 fn main() {
+    restore_default_sigpipe();
     let args: Vec<String> = env::args().collect();
     let Some(run_result) = parse_and_run_cli(&args) else {
         return;
@@ -28,6 +29,18 @@ fn main() {
     if let Err(e) = run_result {
         eprintln!("{e}");
         std::process::exit(1);
+    }
+}
+
+/// Rust ignores SIGPIPE, so writing to a closed pipe (`pidgin file.pg | head -1`) makes
+/// `println!` panic with "Broken pipe". Restore the Unix default so pidgin exits quietly
+/// when its reader goes away, like other command-line tools.
+fn restore_default_sigpipe() {
+    #[cfg(unix)]
+    // SAFETY: called at the start of main before any other threads exist; SIG_DFL is a
+    // valid disposition for SIGPIPE.
+    unsafe {
+        libc::signal(libc::SIGPIPE, libc::SIG_DFL);
     }
 }
 

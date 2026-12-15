@@ -10,3 +10,6 @@ chrono = { version = "0.4", features = ["serde"] }
 serde_json = "1.0.141"
 regex = "1"
 reqwest = { version = "0.12", default-features = true, features = ["blocking", "rustls-tls"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
