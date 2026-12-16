@@ -1,0 +1,2 @@
+// expect: typecheck-error
+let xs: list<Integer> = {1, "two"};

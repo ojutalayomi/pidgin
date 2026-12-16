@@ -79,13 +79,15 @@ dynamic = dynamic.clear();         // Remove all elements
 ```pidgin
 let nums = {1, 2, 3, 4};
 let doubled = nums.map(function(n: Integer) { return n * 2; });
-let evens = nums.filter(function(n: Integer) { return n % 2 == 0; });
-let total = nums.reduce(function(acc: Integer, n: Integer) { return acc + n; }, 0);
+let evens = nums.filter(function(n) { return n % 2 == 0; });                  // parameter types are inferred
+let total = nums.reduce(function(acc, n) { return acc + n; }, 0);
 printLn "{} {} {} {}", doubled, evens, total, nums.join("-");
 // Also: forEach, find, findIndex, some, every, sort, contains, indexOf
 
 function area(w: Integer, h: Integer): Integer { return w * h; }  // return type
 let person = {name: "Bo", age: 3};                                // object literal
+let names: list<String> = {"Ada", "Bo"};                          // typed list: names.push(3) is a type error
+function apply(x: Integer, f: function(Integer) -> Integer): Integer { return f(x); }
 let c = "hello"[0];                                               // string indexing
 ```
 

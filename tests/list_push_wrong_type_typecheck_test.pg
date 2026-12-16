@@ -1,0 +1,3 @@
+// expect: typecheck-error
+let xs: list<Integer> = {1, 2};
+xs.push("three");

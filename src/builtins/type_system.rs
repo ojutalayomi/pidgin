@@ -71,7 +71,9 @@ pub enum Type {
     Void,             // for functions that don't return anything
     Array(Box<Type>), // homogeneous fixed array
     DynamicArray,     // untyped dynamic array
-    Object,           // untyped object
+    /// Dynamic array whose element type is declared: `list<Integer>`.
+    List(Box<Type>),
+    Object, // untyped object
     /// Instance of a user-defined class (tracks class name for method lookup).
     Instance(String),
     Date,
@@ -101,6 +103,17 @@ impl Type {
             (Type::Integer, Type::Float) | (Type::Float, Type::Integer) => true,
             (Type::Array(inner1), Type::Array(inner2)) => inner1.is_compatible_with(inner2),
             (Type::Array(_), Type::DynamicArray) | (Type::DynamicArray, Type::Array(_)) => true,
+            // A callback may take fewer parameters than it is offered.
+            (Type::Function(p1, r1), Type::Function(p2, r2)) => {
+                p1.len() <= p2.len()
+                    && p1.iter().zip(p2).all(|(a, b)| a.is_compatible_with(b))
+                    && r1.is_compatible_with(r2)
+            }
+            (Type::List(a), Type::List(b)) => a.is_compatible_with(b),
+            (Type::List(a), Type::Array(b)) | (Type::Array(a), Type::List(b)) => {
+                a.is_compatible_with(b)
+            }
+            (Type::List(_), Type::DynamicArray) | (Type::DynamicArray, Type::List(_)) => true,
             (Type::Union(types), _) => types.iter().any(|t| t.is_compatible_with(other)),
             (_, Type::Union(types)) => types.iter().any(|t| self.is_compatible_with(t)),
             (Type::Instance(_), Type::Object) | (Type::Object, Type::Instance(_)) => true,
@@ -131,9 +144,12 @@ impl Type {
                     Type::DynamicArray
                 }
             }
+            (Type::List(a), Type::List(b)) if a.is_compatible_with(b) => Type::List(a.clone()),
             (Type::Array(_), Type::DynamicArray) | (Type::DynamicArray, Type::Array(_)) => {
                 Type::DynamicArray
             }
+            (Type::List(_) | Type::Array(_) | Type::DynamicArray, Type::List(_))
+            | (Type::List(_), Type::Array(_) | Type::DynamicArray) => Type::DynamicArray,
 
             // Default to Nil for incompatible types
             _ => Type::Nil,
@@ -159,6 +175,7 @@ impl Type {
             Type::Nil => "Nil".to_string(),
             Type::Void => "Void".to_string(),
             Type::DynamicArray => "DynamicArray".to_string(),
+            Type::List(inner) => format!("list<{}>", inner.fmt_rustlike(TypePrecedence::TypeArg)),
             Type::Object => "Object".to_string(),
             Type::Instance(c) => format!("Instance({c})"),
             Type::Date => "Date".to_string(),
@@ -197,6 +214,7 @@ impl Type {
         match self {
             Type::Generic(name) => subs.get(name).cloned().unwrap_or_else(|| self.clone()),
             Type::Array(inner) => Type::Array(Box::new(inner.substitute(subs))),
+            Type::List(inner) => Type::List(Box::new(inner.substitute(subs))),
             Type::Function(params, ret) => Type::Function(
                 params.iter().map(|t| t.substitute(subs)).collect(),
                 Box::new(ret.substitute(subs)),
@@ -279,13 +297,10 @@ fn unify_typevars(
                 }
             }
         },
-        Type::Array(inner) => {
-            if let Type::Array(a_inner) = actual {
-                unify_typevars(inner, a_inner, subs)
-            } else {
-                Ok(())
-            }
-        }
+        Type::Array(inner) | Type::List(inner) => match actual {
+            Type::Array(a_inner) | Type::List(a_inner) => unify_typevars(inner, a_inner, subs),
+            _ => Ok(()),
+        },
         Type::Union(types) => {
             // If expected is a union, unify against the first compatible member for generic bindings.
             for t in types {
@@ -315,8 +330,12 @@ impl From<TypeAnnotation> for Type {
                 Type::Union(types.into_iter().map(|t| t.into()).collect()).normalized()
             }
             TypeAnnotation::TypeVar(name) => Type::Generic(name),
-            // Dynamic arrays don't track an element type.
-            TypeAnnotation::List(_) => Type::DynamicArray,
+            TypeAnnotation::List(Some(element)) => Type::List(Box::new((*element).into())),
+            TypeAnnotation::List(None) => Type::DynamicArray,
+            TypeAnnotation::Function(params, ret) => Type::Function(
+                params.into_iter().map(Type::from).collect(),
+                Box::new(ret.map_or(Type::Any, |r| (*r).into())),
+            ),
             TypeAnnotation::Any => Type::Any,
         }
     }
@@ -767,9 +786,17 @@ fn resolve_return_type(
 /// `None` when `method` isn't one of them or `obj` isn't an array.
 fn array_method_type(method: &str, obj: &Type, args: &[Type]) -> Option<Result<Type, String>> {
     let element = match obj {
-        Type::Array(element) => (**element).clone(),
+        Type::Array(element) | Type::List(element) => (**element).clone(),
         Type::DynamicArray => Type::Any,
         _ => return None,
+    };
+    // Typed receivers keep their element type through filter/map.
+    let typed = matches!(obj, Type::Array(_) | Type::List(_));
+    let callback_result = |args: &[Type]| match args.first() {
+        Some(Type::Function(_, ret)) if typed && !matches!(**ret, Type::Any | Type::Generic(_)) => {
+            Type::List(ret.clone())
+        }
+        _ => Type::DynamicArray,
     };
     let is_callable = |t: &Type| matches!(t, Type::Function(..) | Type::Any | Type::Generic(_));
     let expect = |count: std::ops::RangeInclusive<usize>| -> Result<(), String> {
@@ -790,8 +817,11 @@ fn array_method_type(method: &str, obj: &Type, args: &[Type]) -> Option<Result<T
         }
     };
     let result = match method {
-        "map" => expect(1..=1).and(callback()).map(|_| Type::DynamicArray),
-        "filter" => expect(1..=1).and(callback()).map(|_| Type::DynamicArray),
+        "map" => expect(1..=1).and(callback()).map(|_| callback_result(args)),
+        "filter" => expect(1..=1).and(callback()).map(|_| match obj {
+            Type::List(_) => obj.clone(),
+            _ => Type::DynamicArray,
+        }),
         "forEach" => expect(1..=1).and(callback()).map(|_| Type::Nil),
         "reduce" => expect(1..=2).and(callback()).map(|_| Type::Any),
         "find" => expect(1..=1)
@@ -1044,7 +1074,14 @@ fn apply_typed_function_call(
     }
 
     for (i, (arg, expected)) in arguments.iter().zip(param_tys.iter()).enumerate() {
-        let at = check_expression(arg, env)?;
+        let at = match (arg, expected) {
+            // An anonymous function's untyped parameters come from the expected function type.
+            (Expr::Lambda { .. }, Type::Function(hints, _)) => {
+                check_expression_with_hints(arg, env, hints)?
+            }
+            _ => check_expression(arg, env)?,
+        };
+        check_literal_elements(arg, expected, env)?;
         if !at.is_compatible_with(expected) {
             return Err(format!(
                 "Argument {} of '{}' expects {}, got {} at line {} column {}",
@@ -1060,11 +1097,85 @@ fn apply_typed_function_call(
 
     let mut subs: HashMap<String, Type> = HashMap::new();
     for (arg, expected) in arguments.iter().zip(param_tys.iter()) {
-        let at = check_expression(arg, env)?;
+        let at = match (arg, expected) {
+            (Expr::Lambda { .. }, Type::Function(hints, _)) => {
+                check_expression_with_hints(arg, env, hints)?
+            }
+            _ => check_expression(arg, env)?,
+        };
         unify_typevars(expected, &at, &mut subs)?;
     }
 
     Ok(ret_ty.substitute(&subs))
+}
+
+/// Type of an anonymous function. Parameters without an annotation take the type from
+/// `hints` (what the call site expects) and are `Any` when there is none.
+fn check_lambda(
+    parameters: &[crate::ast::FunctionParameter],
+    return_type: &Option<TypeAnnotation>,
+    body: &Stmt,
+    env: &mut TypeEnv,
+    hints: &[Type],
+) -> Result<Type, String> {
+    let mut param_types = declared_param_types(parameters);
+    for (i, param) in parameters.iter().enumerate() {
+        if param.type_annotation.is_none() {
+            param_types[i] = hints.get(i).cloned().unwrap_or(Type::Any);
+        }
+    }
+    let mut fn_env = TypeEnv::new_function_scope(env);
+    for (param, ty) in parameters.iter().zip(&param_types) {
+        fn_env.declare_var(&param.name, ty.clone())?;
+    }
+    let inferred = check_function_body(&mut fn_env, body, None)?;
+    let ret = resolve_return_type(inferred, return_type, "Anonymous function")?;
+    Ok(Type::Function(param_types, Box::new(ret)))
+}
+
+/// Like `check_expression`, but an anonymous function takes its untyped parameter types
+/// from `hints`.
+fn check_expression_with_hints(
+    expr: &Expr,
+    env: &mut TypeEnv,
+    hints: &[Type],
+) -> Result<Type, String> {
+    match expr {
+        Expr::Lambda {
+            parameters,
+            return_type,
+            body,
+        } => check_lambda(parameters, return_type, body, env, hints),
+        other => check_expression(other, env),
+    }
+}
+
+/// Parameter types a callback to an array method receives (element, then index).
+fn callback_hints(
+    method: &str,
+    receiver: &Type,
+    arguments: &[Expr],
+    env: &mut TypeEnv,
+) -> Result<Vec<Type>, String> {
+    let element = match receiver {
+        Type::Array(e) | Type::List(e) => (**e).clone(),
+        Type::DynamicArray => Type::Any,
+        _ => return Ok(Vec::new()),
+    };
+    Ok(match method {
+        "map" | "filter" | "forEach" | "find" | "findIndex" | "some" | "every" => {
+            vec![element, Type::Integer]
+        }
+        "sort" => vec![element.clone(), element],
+        "reduce" => {
+            let accumulator = match arguments.get(1) {
+                Some(initial) => check_expression(initial, env)?,
+                None => element.clone(),
+            };
+            vec![accumulator, element, Type::Integer]
+        }
+        _ => Vec::new(),
+    })
 }
 
 /// Check a statement for type errors
@@ -1110,6 +1221,7 @@ fn check_statement(stmt: &Stmt, env: &mut TypeEnv, main_file: Option<&Path>) -> 
             if let Some(init) = initializer {
                 let init_ty = check_expression(init, env)?;
                 if let Some(annotated_ty) = annotated_ty {
+                    check_literal_elements(init, &annotated_ty, env)?;
                     if !init_ty.is_compatible_with(&annotated_ty) {
                         return Err(format!(
                             "Variable '{}' expects type {}, got {}",
@@ -1207,7 +1319,7 @@ fn check_statement(stmt: &Stmt, env: &mut TypeEnv, main_file: Option<&Path>) -> 
             body,
         } => {
             let element = match check_expression(iterable, env)? {
-                Type::Array(element) => *element,
+                Type::Array(element) | Type::List(element) => *element,
                 Type::String => Type::String, // characters
                 Type::Object | Type::Instance(_) => Type::String, // keys
                 Type::DynamicArray | Type::Any | Type::Union(_) => Type::Any,
@@ -1672,22 +1784,7 @@ fn check_expression(expr: &Expr, env: &mut TypeEnv) -> Result<Type, String> {
             parameters,
             return_type,
             body,
-        } => {
-            if let Some(param) = parameters.iter().find(|p| p.type_annotation.is_none()) {
-                return Err(format!(
-                    "Parameter '{}' must have an explicit type annotation",
-                    param.name
-                ));
-            }
-            let param_types = declared_param_types(parameters);
-            let mut fn_env = TypeEnv::new_function_scope(env);
-            for (param, ty) in parameters.iter().zip(&param_types) {
-                fn_env.declare_var(&param.name, ty.clone())?;
-            }
-            let inferred = check_function_body(&mut fn_env, body, None)?;
-            let ret = resolve_return_type(inferred, return_type, "Anonymous function")?;
-            Ok(Type::Function(param_types, Box::new(ret)))
-        }
+        } => check_lambda(parameters, return_type, body, env, &[]),
         Expr::Field {
             object,
             name,
@@ -1743,8 +1840,12 @@ fn check_expression(expr: &Expr, env: &mut TypeEnv) -> Result<Type, String> {
             }
             match &array_ty {
                 Type::DynamicArray | Type::Any => Ok(value_ty),
-                Type::Array(element) if value_ty.is_compatible_with(element) => Ok(value_ty),
-                Type::Array(element) => Err(format!(
+                Type::Array(element) | Type::List(element)
+                    if value_ty.is_compatible_with(element) =>
+                {
+                    Ok(value_ty)
+                }
+                Type::Array(element) | Type::List(element) => Err(format!(
                     "Cannot store {} in an array of {} at line {line} column {column}",
                     value_ty.describe(),
                     element.describe()
@@ -1800,9 +1901,10 @@ fn check_expression(expr: &Expr, env: &mut TypeEnv) -> Result<Type, String> {
                 }
             }
             let obj_ty = check_expression(object, env)?;
+            let hints = callback_hints(method, &obj_ty, arguments, env)?;
             let arg_tys: Vec<Type> = arguments
                 .iter()
-                .map(|a| check_expression(a, env))
+                .map(|a| check_expression_with_hints(a, env, &hints))
                 .collect::<Result<_, _>>()?;
 
             if obj_ty == Type::Any {
@@ -1820,6 +1922,26 @@ fn check_expression(expr: &Expr, env: &mut TypeEnv) -> Result<Type, String> {
                     );
                 }
             }
+
+            // `list<T>`: values stored in it must match the element type.
+            if let Type::List(element) = &obj_ty {
+                let at = |msg: String| format!("{msg} at line {line} column {column}");
+                match (method.as_str(), arg_tys.as_slice()) {
+                    ("push", [value]) | ("insert", [Type::Integer | Type::Any, value]) => {
+                        if !value.is_compatible_with(element) {
+                            return Err(at(format!(
+                                "Cannot add {} to a {}",
+                                value.describe(),
+                                obj_ty.describe()
+                            )));
+                        }
+                        return Ok(obj_ty.clone());
+                    }
+                    ("pop", []) => return Ok((**element).clone()),
+                    _ => {}
+                }
+            }
+            let obj_ty = decay_list(&obj_ty);
 
             // Enhanced method call type checking with comprehensive coverage
             match (method.as_str(), &obj_ty) {
@@ -2126,7 +2248,7 @@ fn check_expression(expr: &Expr, env: &mut TypeEnv) -> Result<Type, String> {
                 ));
             }
             match &aty {
-                Type::Array(inner) => Ok((**inner).clone()),
+                Type::Array(inner) | Type::List(inner) => Ok((**inner).clone()),
                 Type::String => Ok(Type::String), // a character
                 // Dynamic arrays are heterogeneous; element types are only known at runtime.
                 Type::DynamicArray | Type::Any => Ok(Type::Any),
@@ -2135,7 +2257,9 @@ fn check_expression(expr: &Expr, env: &mut TypeEnv) -> Result<Type, String> {
                     let mut array_types = Vec::new();
                     for ty in types {
                         match ty {
-                            Type::Array(inner) => array_types.push((**inner).clone()),
+                            Type::Array(inner) | Type::List(inner) => {
+                                array_types.push((**inner).clone())
+                            }
                             Type::DynamicArray | Type::Any => array_types.push(Type::Any),
                             _ => {}
                         }
@@ -2236,7 +2360,13 @@ fn check_expression(expr: &Expr, env: &mut TypeEnv) -> Result<Type, String> {
                     }
 
                     for (i, (arg, expected)) in arguments.iter().zip(param_tys.iter()).enumerate() {
-                        let at = check_expression(arg, env)?;
+                        let at = match (arg, expected) {
+                            (Expr::Lambda { .. }, Type::Function(hints, _)) => {
+                                check_expression_with_hints(arg, env, hints)?
+                            }
+                            _ => check_expression(arg, env)?,
+                        };
+                        check_literal_elements(arg, expected, env)?;
                         if !at.is_compatible_with(expected) {
                             return Err(format!(
                                 "Argument {} of function '{}' expects {}, got {} at line {} column {}",
@@ -2252,7 +2382,12 @@ fn check_expression(expr: &Expr, env: &mut TypeEnv) -> Result<Type, String> {
                     // Generic specialization: unify generic params with actual arg types, then substitute into return type.
                     let mut subs: HashMap<String, Type> = HashMap::new();
                     for (arg, expected) in arguments.iter().zip(param_tys.iter()) {
-                        let at = check_expression(arg, env)?;
+                        let at = match (arg, expected) {
+                            (Expr::Lambda { .. }, Type::Function(hints, _)) => {
+                                check_expression_with_hints(arg, env, hints)?
+                            }
+                            _ => check_expression(arg, env)?,
+                        };
                         unify_typevars(expected, &at, &mut subs)?;
                     }
 
@@ -2416,7 +2551,38 @@ pub fn is_string_context(ty: &Type) -> bool {
 
 /// Check if a type can be used in an array context
 pub fn is_array_context(ty: &Type) -> bool {
-    matches!(ty, Type::Array(_) | Type::DynamicArray)
+    matches!(ty, Type::Array(_) | Type::DynamicArray | Type::List(_))
+}
+
+/// A `list<T>` seen as a plain dynamic array (for operations that don't care about elements).
+fn decay_list(ty: &Type) -> Type {
+    match ty {
+        Type::List(_) => Type::DynamicArray,
+        other => other.clone(),
+    }
+}
+
+/// Check the elements of an array literal against a declared element type
+/// (`let xs: list<Integer> = {1, "a"};`).
+fn check_literal_elements(expr: &Expr, expected: &Type, env: &mut TypeEnv) -> Result<(), String> {
+    let (Type::List(element) | Type::Array(element)) = expected else {
+        return Ok(());
+    };
+    let (Expr::DynamicArray(items) | Expr::FixedArray(items)) = expr else {
+        return Ok(());
+    };
+    for (i, item) in items.iter().enumerate() {
+        let item_ty = check_expression(item, env)?;
+        if !item_ty.is_compatible_with(element) {
+            return Err(format!(
+                "Element {} of the array literal is {}, but {} was expected",
+                i,
+                item_ty.describe(),
+                expected.describe()
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Check if a type can be used in an object context
@@ -2432,13 +2598,14 @@ pub fn is_date_context(ty: &Type) -> bool {
 /// Get the element type of an array type
 pub fn get_array_element_type(ty: &Type) -> Option<Type> {
     match ty {
-        Type::Array(inner) => Some(*inner.clone()),
+        Type::Array(inner) | Type::List(inner) => Some(*inner.clone()),
         _ => None,
     }
 }
 
 /// Check if two types can be compared for equality
 pub fn can_compare_equality(left: &Type, right: &Type) -> bool {
+    let (left, right) = (&decay_list(left), &decay_list(right));
     match (left, right) {
         // Unknown types, and `x == nil` checks, are always allowed.
         (Type::Any, _) | (_, Type::Any) | (Type::Nil, _) | (_, Type::Nil) => return true,

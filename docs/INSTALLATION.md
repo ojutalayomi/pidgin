@@ -46,6 +46,17 @@ cp target/release/pidgin ~/.local/bin/
 chmod +x ~/.local/bin/pidgin
 ```
 
+## Updating and Versions
+
+```bash
+pidgin update              # install the latest release
+pidgin versions            # list all released versions
+pidgin install 0.2.1       # install a specific version
+```
+
+Release builds exist for Windows x86_64, macOS (Intel `macos-x86_64` and Apple Silicon
+`macos-aarch64`) and Linux (`linux-x86_64` and ARM `linux-aarch64`).
+
 ## Adding to PATH
 
 After installation, you need to add the installation directory to your PATH.

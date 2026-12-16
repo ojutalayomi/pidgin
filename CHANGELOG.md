@@ -2,6 +2,20 @@
 
 All notable changes to the Pidgin Compiler project will be documented in this file.
 
+## [0.2.10] - 2026-12-16
+
+### Added
+- **Typed lists**: `list<T>` is now enforced by the type checker on declaration, `push`/`insert`, `xs[i] = v`, indexing, `for-in`, `map`/`filter` results and function arguments
+- **Function types**: `function(Integer, String) -> Boolean` can annotate parameters and variables
+- **Anonymous function parameters can omit their type**; the type checker infers it from the array method or expected function type
+- `pidgin test` understands `// expect: typecheck-error` (must fail only with `--typecheck`)
+
+### Changed
+- **`pidgin fmt` is now a full formatter**: it normalises spacing around operators, commas, colons and brackets, puts each statement on its own line, breaks `{ ... }` blocks, joins `} else {`, indents by nesting and keeps comments, strings and your blank lines (collapsed to one). It verifies that the program's tokens are unchanged before writing
+
+### Fixed
+- `{x}` is an array containing `x` again (it used to be read as the bare identifier `x`), and a keyword right after `{` (`{printLn "hi";}`, `{return 1;}`) is no longer mistaken for an identifier
+
 ## [0.2.9] - 2026-12-16
 
 ### Changed

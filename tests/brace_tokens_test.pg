@@ -1,0 +1,7 @@
+let x = 5;
+let a = {x};
+assertEqual(a.length(), 1);
+assertEqual(a[0], 5);
+function f() {return 2;}
+assertEqual(f(), 2);
+if (x > 1) {assertEqual(1, 1);}

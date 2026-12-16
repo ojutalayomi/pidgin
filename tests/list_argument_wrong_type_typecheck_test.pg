@@ -1,0 +1,4 @@
+// expect: typecheck-error
+function names(xs: list<String>): Integer { return xs.length(); }
+let nums: list<Integer> = {1};
+names(nums);

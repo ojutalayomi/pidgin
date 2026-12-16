@@ -85,7 +85,39 @@ let double = function(n: Integer): Integer { return n * 2; };
 let nums = {1, 2, 3}.map(double);
 ```
 
-A declared return type is checked by the type checker. `list<T>` annotates dynamic arrays and `Any` accepts any value.
+A declared return type is checked by the type checker. `Any` accepts any value.
+
+Parameters of an anonymous function may omit their type. The type checker takes it from
+how the function is used: for array methods it is the element type (and `Integer` for the
+index), and for a parameter declared with a function type it comes from that type.
+Otherwise the parameter is `Any`.
+
+```pidgin
+let doubled = {1, 2, 3}.map(function(n) { return n * 2; });          // n is Any here
+let names: list<String> = {"a", "b"};
+let loud = names.map(function(s) { return s + "!"; });               // s is String
+```
+
+Function types are written `function(Integer, String) -> Boolean` (the `->` part is optional):
+
+```pidgin
+function apply(x: Integer, f: function(Integer) -> Integer): Integer { return f(x); }
+printLn apply(4, function(n) { return n + 1; });   // 5
+```
+
+### Typed Lists
+
+`list<T>` is a dynamic array whose elements must all be `T`. The type checker enforces it
+when you declare it, push or insert into it, assign `xs[i] = v`, and pass it to a function:
+
+```pidgin
+let names: list<String> = {"Ada", "Bo"};
+names.push("Cy");        // ok
+names.push(3);           // Type Error: Cannot add Integer to a list<String>
+let first: String = names[0];
+```
+
+A plain `{...}` array with no annotation stays unchecked, so it can hold anything.
 
 ### Public Functions
 ```pidgin
@@ -394,8 +426,16 @@ get { sqrt, PI } from math;                 // built-in standard library
 Built-in modules: `math` (`PI`, `E`, `abs`, `min`, `max`, `clamp`, `sqrt`, `pow`, `floor`,
 `ceil`, `round`, `sum`, `average`, `isEven`, `isOdd`, `gcd`, `factorial`), `strings`
 (`repeat`, `padLeft`, `padRight`, `reverse`, `capitalize`, `isBlank`, `join`, `words`),
-`regex` (`isMatch`, `findAll`, `replace`) and `http` (`fetch`, `status`, `getJson`). A file
-with the same name next to your script takes precedence.
+`regex` (`isMatch`, `findAll`, `replace`), `http` (`fetch`, `status`, `getJson`), `arrays`
+(`range`, `zip`, `unique`, `flatten`, `chunk`, `first`, `last`, `take`, `drop`, `count`,
+`maxOf`, `minOf`), `random` (`randomFloat`, `randomInt`, `chance`, `choice`, `shuffle`),
+`files` (`exists`, `readLines`, `writeLines`, `appendLine`), `time` (`millis`, `now`,
+`elapsed`, `measure`) and `json` (`parse`, `parseOr`, `stringify`, `pretty`, `getPath`).
+A file with the same name next to your script takes precedence.
+
+The standard library is built into the `pidgin` binary and extracted to
+`~/.pidgin/stdlib-<version>/` (`%USERPROFILE%\.pidgin\` on Windows) so editors can open the
+source. `pidgin which <module>` prints a module's path.
 
 ## Operators
 
@@ -613,18 +653,15 @@ printLn "All keys: {}", JSON_stringify(keys);
 ## Language Limitations
 
 ### Current Limitations
-- No classes or inheritance
-- No exception handling
-- No generics or templates
-- No pointer arithmetic
-- No direct memory management
+- Types are only checked when type checking is on (`PIDGIN_TYPE_CHECK=1`); at runtime annotations are not enforced
+- Only annotated `list<T>` arrays are checked element by element; an unannotated `{...}` array can hold anything
+- No pointer arithmetic or direct memory management
+- Interpreted (tree-walking), so CPU-heavy programs are slow
 
 ### Future Enhancements
-- Exception handling
-- Generics support
-- Module system improvements
+- Runtime enforcement of type annotations
 - Performance optimizations
-- Additional built-in functions
+- Additional standard library modules
 
 ## Getting Help
 
@@ -634,7 +671,18 @@ pidgin --help              # Show help
 pidgin --ast file.pg       # Show AST
 pidgin --types file.pg     # Show type information
 pidgin file.pg             # Run program
+pidgin fmt [--check] [paths]          # Format .pg files (comments preserved)
+pidgin test [--typecheck] [paths]     # Run *_test.pg / test_*.pg files (default: tests/)
+pidgin which <module>      # Where `get ... from <module>` resolves
+pidgin update              # Update to the latest release
+pidgin versions            # List released versions
+pidgin install <version>   # Install a specific version
 ```
+
+### Testing
+Test files call `assert(condition, message?)` and `assertEqual(actual, expected, message?)`;
+`pidgin test` runs every `*_test.pg` file and reports failures. A line `// expect: error`
+marks a file that should fail.
 
 ### Debugging
 - Use `printLn` statements for debugging

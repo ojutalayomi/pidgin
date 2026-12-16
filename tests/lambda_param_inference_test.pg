@@ -1,0 +1,20 @@
+// Anonymous functions may leave parameter types out; they are inferred from the call.
+let nums = {1, 2, 3, 4};
+let doubled = nums.map(function(n) { return n * 2; });
+assertEqual(doubled.join(","), "2,4,6,8");
+let evens = nums.filter(function(n) { return n % 2 == 0; });
+assertEqual(evens.join(","), "2,4");
+let total = nums.reduce(function(acc, n) { return acc + n; }, 0);
+assertEqual(total, 10);
+let indexed = nums.map(function(n, i) { return n * i; });
+assertEqual(indexed.join(","), "0,2,6,12");
+assertEqual(nums.sort(function(a, b) { return b - a; }).join(","), "4,3,2,1");
+
+function apply(x: Integer, f: function(Integer) -> Integer): Integer { return f(x); }
+assertEqual(apply(4, function(n) { return n + 1; }), 5);
+let twice = function(n) { return n * 2; };
+assertEqual(twice(21), 42);
+assertEqual(apply(5, twice), 10);
+
+let names: list<String> = {"b", "a"};
+assertEqual(names.map(function(s) { return s + "!"; }).join(""), "b!a!");

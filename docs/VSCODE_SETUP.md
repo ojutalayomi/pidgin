@@ -70,7 +70,9 @@ For enhanced features (syntax highlighting, snippets, auto-completion):
 - ✅ Code snippets (type `print`, `if`, `while`, etc.)
 - ✅ Auto-completion for keywords and functions
 - ✅ Hover information for built-in functions
-- ✅ Symbol navigation (Go to Definition)
+- ✅ Symbol navigation (Go to Definition), including into standard library modules (needs `pidgin` v0.2.8+ on your PATH)
+- ✅ Hover for functions, methods (with parameter names and return types) and classes
+- ✅ Snippets for lambdas, `map`/`filter`, typed functions and test assertions
 - ✅ Custom color theme
 
 ## Usage Examples

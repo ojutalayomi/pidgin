@@ -228,28 +228,7 @@ impl Lexer {
                 }
                 '{' => {
                     self.advance();
-                    // Check if next char is a letter/underscore for identifier
-                    if self.current_char().is_ascii_alphabetic() || self.current_char() == '_' {
-                        let identifier = self.scan_identifier(); // Get the identifier
-                        if self.current_char() == '}' {
-                            self.advance(); // Consume the closing }
-                            tokens.push(TokenInfo::new(
-                                Token::Identifier(identifier),
-                                line,
-                                column,
-                            ));
-                        } else {
-                            tokens.push(TokenInfo::new(Token::LeftBrace, line, column));
-                            // Push identifier as separate token since no closing }
-                            tokens.push(TokenInfo::new(
-                                Token::Identifier(identifier),
-                                line,
-                                column,
-                            ));
-                        }
-                    } else {
-                        tokens.push(TokenInfo::new(Token::LeftBrace, line, column));
-                    }
+                    tokens.push(TokenInfo::new(Token::LeftBrace, line, column));
                 }
                 '}' => {
                     self.advance();

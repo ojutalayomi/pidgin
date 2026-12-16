@@ -1,0 +1,22 @@
+// list<T> declares the element type of a dynamic array; the type checker enforces it.
+let names: list<String> = {"Ada", "Bo"};
+names.push("Cy");
+assertEqual(names.length(), 3);
+let first: String = names[0];
+assertEqual(first, "Ada");
+let lengths = names.map(function(n) { return n.length(); });
+assertEqual(lengths.join(","), "3,2,2");
+let nested: list<list<Integer>> = {{1, 2}, {3}};
+assertEqual(nested[0][1], 2);
+
+function total(xs: list<Integer>): Integer {
+    return xs.reduce(function(acc, n) { return acc + n; }, 0);
+}
+assertEqual(total({1, 2, 3}), 6);
+
+function each(xs: list<Integer>, f: function(Integer) -> Nil) {
+    for (x in xs) { f(x); }
+}
+let seen = {};
+each({1, 2}, function(n) { seen.push(n); });
+assertEqual(seen.length(), 2);

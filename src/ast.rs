@@ -16,6 +16,8 @@ pub enum TypeAnnotation {
     Any,
     /// A dynamic array `{...}`: `list` or `list<T>` (element type not enforced).
     List(Option<Box<TypeAnnotation>>),
+    /// A function: `function(Integer, String) -> Boolean` (the return type is optional).
+    Function(Vec<TypeAnnotation>, Option<Box<TypeAnnotation>>),
 }
 
 // Function parameter with optional type annotation

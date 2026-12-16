@@ -173,10 +173,14 @@ fn load_module(&mut self, names: &[String], module_path: &str) -> Result<(), Str
 ## Language Features
 
 ### Import Rules
-1. **Case Sensitivity**: Only names starting with uppercase letters can be imported
+1. **Visibility**: Only names declared with `pub` can be imported
 2. **Module Isolation**: Each module executes in its own scope
 3. **File Extension**: `.pg` extension is automatically added if missing
 4. **Path Resolution**: Supports relative paths and looks in common directories
+5. **Standard Library**: `get { sqrt } from math;` falls back to modules built into the binary
+   (`math`, `strings`, `regex`, `http`, `arrays`, `random`, `files`, `time`, `json`). They are
+   extracted to `~/.pidgin/stdlib-<version>/` the first time one is needed; `pidgin which <module>`
+   prints the path. A file next to your script with the same name wins.
 
 ### Example Module (`math.pg`)
 ```pidgin
@@ -237,10 +241,10 @@ Error: Name 'MissingFunction' not found in module 'math.pg'
 
 ## Design Decisions
 
-### 1. Case-Sensitive Import Rules
-- **Rationale**: Provides clear visibility control without explicit export keywords
-- **Implementation**: Checks first character of imported names
-- **Benefits**: Simple, intuitive, and prevents accidental imports
+### 1. Explicit `pub` Visibility
+- **Rationale**: Makes a module's public interface explicit
+- **Implementation**: Only `pub` functions, variables and classes can be imported
+- **Benefits**: Clear, and prevents accidental imports
 
 ### 2. Module Isolation
 - **Rationale**: Prevents naming conflicts and provides clean separation

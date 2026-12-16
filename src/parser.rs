@@ -451,7 +451,8 @@ impl Parser {
             )); // Error if not an identifier
         };
 
-        let (generics, parameters, return_type, body) = self.function_rest("function name")?;
+        let (generics, parameters, return_type, body) =
+            self.function_rest("function name", false)?;
         Ok(Stmt::FunctionDeclaration {
             pub_flag,
             name,
@@ -468,6 +469,7 @@ impl Parser {
     fn function_rest(
         &mut self,
         after: &str,
+        untyped_params_ok: bool,
     ) -> Result<
         (
             Vec<String>,
@@ -518,7 +520,7 @@ impl Parser {
         // Parse parameters
         if !self.check(&Token::RightParen) {
             loop {
-                let param = self.parse_function_parameter()?; // Parse parameter with optional type
+                let param = self.parse_function_parameter(untyped_params_ok)?; // Parse parameter with optional type
                 parameters.push(param);
 
                 if !self.match_token(&Token::Comma) {
@@ -1110,7 +1112,8 @@ impl Parser {
             }
             // Anonymous function: function(x: Integer) { ... }
             Token::Function => {
-                let (generics, parameters, return_type, body) = self.function_rest("'function'")?;
+                let (generics, parameters, return_type, body) =
+                    self.function_rest("'function'", true)?;
                 if !generics.is_empty() {
                     return Err(self.error_with_context(
                         "Anonymous functions cannot declare generic type parameters.",
@@ -1404,7 +1407,30 @@ impl Parser {
             Token::BoolType => Ok(TypeAnnotation::Boolean),
             Token::DateType => Ok(TypeAnnotation::Date),
             Token::ObjectType => Ok(TypeAnnotation::Object),
-            Token::NilType => Ok(TypeAnnotation::Nil),
+            Token::NilType | Token::Nil => Ok(TypeAnnotation::Nil),
+            Token::Function => {
+                // Function type: function(Integer, String) -> Boolean
+                self.consume(&Token::LeftParen, "Expect '(' after 'function' in a type")?;
+                let mut params = Vec::new();
+                if !self.check(&Token::RightParen) {
+                    loop {
+                        params.push(self.parse_single_type_annotation()?);
+                        if !self.match_token(&Token::Comma) {
+                            break;
+                        }
+                    }
+                }
+                self.consume(
+                    &Token::RightParen,
+                    "Expect ')' after function parameter types",
+                )?;
+                let ret = if self.match_token(&Token::Arrow) {
+                    Some(Box::new(self.parse_single_type_annotation()?))
+                } else {
+                    None
+                };
+                Ok(TypeAnnotation::Function(params, ret))
+            }
             Token::ArrayType => {
                 // Parse array type: array<element_type>
                 self.consume(&Token::Less, "Expect '<' after 'array'")?;
@@ -1454,7 +1480,7 @@ impl Parser {
 
     /// Parse a function parameter with optional type annotation
     /// Syntax: name: Type | name?: Type | name: Type1 | Type2
-    fn parse_function_parameter(&mut self) -> Result<FunctionParameter, String> {
+    fn parse_function_parameter(&mut self, untyped_ok: bool) -> Result<FunctionParameter, String> {
         let param_token = self.consume_identifier("Expect parameter name.")?;
         let param_name = if let Token::Identifier(name) = &param_token.token {
             name.clone()
@@ -1468,7 +1494,15 @@ impl Parser {
         // Check for optional parameter syntax (name?)
         let optional = self.match_token(&Token::QuestionMark);
 
-        // Type annotation is mandatory (name: Type)
+        // Type annotation is mandatory (name: Type), except in anonymous functions, where
+        // the type checker infers it from how the function is used.
+        if untyped_ok && !self.check(&Token::Colon) {
+            return Ok(FunctionParameter {
+                name: param_name,
+                type_annotation: None,
+                optional,
+            });
+        }
         if !self.match_token(&Token::Colon) {
             return Err(self.error_with_context(
                 &format!(
@@ -1506,6 +1540,20 @@ impl Parser {
                 format!("list<{}>", self.type_annotation_to_string(inner))
             }
             TypeAnnotation::List(None) => "list".to_string(),
+            TypeAnnotation::Function(params, ret) => {
+                let params: Vec<String> = params
+                    .iter()
+                    .map(|p| self.type_annotation_to_string(p))
+                    .collect();
+                match ret {
+                    Some(ret) => format!(
+                        "function({}) -> {}",
+                        params.join(", "),
+                        self.type_annotation_to_string(ret)
+                    ),
+                    None => format!("function({})", params.join(", ")),
+                }
+            }
             TypeAnnotation::Any => "Any".to_string(),
             TypeAnnotation::Union(types) => types
                 .iter()

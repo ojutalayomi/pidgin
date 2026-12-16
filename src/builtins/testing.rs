@@ -105,8 +105,14 @@ pub fn run(args: &[String]) -> i32 {
 
     let (mut passed, mut failed) = (0, 0);
     for file in &files {
-        let expect_error = std::fs::read_to_string(file)
-            .is_ok_and(|src| src.lines().any(|l| l.trim() == "// expect: error"));
+        // `// expect: error` must fail; `// expect: typecheck-error` must fail only when
+        // type checking is on.
+        let expect_error = std::fs::read_to_string(file).is_ok_and(|src| {
+            src.lines().any(|l| {
+                let l = l.trim();
+                l == "// expect: error" || (typecheck && l == "// expect: typecheck-error")
+            })
+        });
         let mut cmd = Command::new(&exe);
         cmd.arg(file).stdin(Stdio::null());
         if typecheck {
