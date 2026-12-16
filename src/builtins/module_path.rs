@@ -94,9 +94,14 @@ fn embedded_stdlib_module(file_name: &str) -> Option<PathBuf> {
         candidates.push(PathBuf::from(home).join(".pidgin").join(&dir_name));
     }
     candidates.push(env::temp_dir().join(format!("pidgin-{dir_name}")));
-    candidates
-        .into_iter()
-        .find_map(|dir| write_stdlib_file(&dir, name, source))
+    candidates.into_iter().find_map(|dir| {
+        // Write every module together, so the folder can be browsed as a whole.
+        let requested = write_stdlib_file(&dir, name, source);
+        for (other, other_source) in STDLIB_MODULES.iter().filter(|(n, _)| n != name) {
+            write_stdlib_file(&dir, other, other_source);
+        }
+        requested
+    })
 }
 
 fn write_stdlib_file(dir: &Path, name: &str, source: &str) -> Option<PathBuf> {

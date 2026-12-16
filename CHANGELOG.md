@@ -2,6 +2,11 @@
 
 All notable changes to the Pidgin Compiler project will be documented in this file.
 
+## [0.2.9] - 2026-12-16
+
+### Changed
+- All standard library modules are now extracted together into `~/.pidgin/stdlib-<version>/` the first time any one is needed, so the folder can be browsed as a whole
+
 ## [0.2.8] - 2026-12-16
 
 ### Added
